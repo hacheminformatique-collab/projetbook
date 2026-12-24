@@ -81,7 +81,7 @@ export default function AgendaDisplaySettings({ csrfToken }) {
             </select>
           </label>)}
           <label>
-            <span>Bouton + de création rapide dans l’agenda</span>
+            <span>Raccourcis de création de rendez-vous dans l’agenda</span>
             <select value={settings.showAddButton ? "yes" : "no"} onChange={(event) => {
               setSettings((current) => ({ ...current, showAddButton: event.target.value === "yes" }));
             }}>
@@ -99,7 +99,7 @@ export default function AgendaDisplaySettings({ csrfToken }) {
             {settings.showNote && <small>Note privée</small>}
             {!options.some(([key]) => settings[key]) && <span>Rendez-vous</span>}
           </article>
-          <small>{settings.showAddButton ? "Le bouton + sera visible dans l’agenda." : "La création reste possible depuis un créneau libre."}</small>
+          <small>{settings.showAddButton ? "Les raccourcis de création seront visibles dans l’agenda." : "La création reste possible depuis un créneau libre."}</small>
         </section>
       </div>
     </form>}

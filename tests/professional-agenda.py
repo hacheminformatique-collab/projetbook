@@ -194,6 +194,12 @@ def main():
     assert expect(client.request("appointments.php"), 200)["appointments"][0]["starts_at"].endswith("09:00:00")
     expect(professional.request("professional-salon.php", booking.salon_payload(salon, public=False)), 200)
     expect(client.request(available), 404)
+    create_slots = available.split("&appointmentId=")[0] + "&professional=1"
+    expect(guest.request(create_slots), 401)
+    expect(client.request(create_slots), 403)
+    expect(other_pro.request(create_slots), 404)
+    assert "09:00" not in expect(professional.request(create_slots), 200)["slots"]
+    assert "09:30" in expect(professional.request(create_slots), 200)["slots"]
     assert "09:00" in expect(professional.request(available), 200)["slots"]
     expect(professional.request("appointments.php", {
         **move, "time": "11:00", "serviceId": int(alternate["id"]), "expectedPrice": 2000, "expectedDuration": 45,
@@ -237,6 +243,14 @@ def main():
     absent_availability = expect(professional.request(absent_slots), 200)
     assert absent_availability["slots"] == []
     assert next(item for item in absent_availability["staff"] if item["id"] == int(members[0]["id"]))["is_absent"] is True
+    suggestion = expect(professional.request(absent_slots + "&suggestNext=1"), 200)["nextSlot"]
+    assert suggestion["staffId"] == int(members[0]["id"])
+    assert suggestion["date"] == (datetime.date.fromisoformat(absence_end) + datetime.timedelta(days=1)).isoformat()
+    any_staff = absent_slots.replace(f"staffId={members[0]['id']}", "anyStaff=1").replace(
+        f"serviceId={service['id']}", f"serviceIds={service['id']},{alternate['id']}",
+    )
+    choices = expect(professional.request(any_staff), 200)
+    assert choices["slots"][-1] == "15:45" and set(choices["staffBySlot"].values()) == {int(members[1]["id"])}
     available_availability = expect(professional.request(available_slots), 200)
     assert available_availability["slots"]
     assert next(item for item in available_availability["staff"] if item["id"] == int(members[1]["id"]))["is_absent"] is False

@@ -26,7 +26,7 @@ function Feedback({ notice }) {
   return <p className={`form-message form-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>;
 }
 
-export default function CashRegister({ csrfToken, appointment, initialSaleId, onAppointmentHandled, onReturnToAgenda,
+export default function CashRegister({ csrfToken, appointment, initialSaleId, directSale, onAppointmentHandled, onReturnToAgenda,
   menuTarget, draft, setDraft, busy, setBusy }) {
   const [view, setView] = useState(initialSaleId !== null ? "journal" : "sale");
   const [revision, setRevision] = useState(0);
@@ -34,7 +34,7 @@ export default function CashRegister({ csrfToken, appointment, initialSaleId, on
   const [recorded, setRecorded] = useState(null);
   const [activeTicket, setActiveTicket] = useState(null);
   const [offerDraft, setOfferDraft] = useState(!!draft);
-  const [mobileMenu, setMobileMenu] = useState(!appointment && !draft && initialSaleId === null);
+  const [mobileMenu, setMobileMenu] = useState(!directSale && !appointment && !draft && initialSaleId === null);
   const refresh = () => setRevision((value) => value + 1);
   function canOpen(value) {
     return !(busy && view !== value) && !(appointment && value === "tickets");

@@ -112,6 +112,17 @@ def main():
     expect(professional.request("professional-salon.php", {**salon_payload(salon), "bookingMessage": booking_message}), 200)
     public_salon = expect(guest.request(f"salons.php?id={salon_id}"), 200)["salon"]
     assert public_salon["booking_message"] == booking_message
+    favorites = "client-favorites.php"
+    favorite = {"salonId": salon_id, "favorite": True}
+    expect(guest.request(favorites), 401)
+    expect(professional.request(favorites, favorite), 403)
+    expect(first.request(favorites, favorite, csrf=False), 403)
+    expect(first.request(favorites, {**favorite, "favorite": "false"}), 422)
+    expect(first.request(favorites, {**favorite, "salonId": other_salon["id"]}), 404)
+    for _ in range(2):
+        expect(first.request(favorites, favorite), 200)
+    assert expect(second.request(favorites), 200)["salons"] == []
+    assert [int(row["id"]) for row in expect(first.request(favorites), 200)["salons"]] == [salon_id]
     expect(professional.request("professional-salon.php", {
         **salon_payload(salon), "bookingMessage": "x" * 1001,
     }), 422)
@@ -156,6 +167,12 @@ def main():
     assert starting_price("q=Coupe") == 1500
     assert starting_price("q=Coupe&categorie=coiffeur") == 1500
     assert starting_price("q=Setif&categorie=coiffeur") == 800
+    preview = expect(guest.request("salons.php?q=Coupe&categorie=coiffeur"), 200)["salons"][0]["nextSlot"]
+    assert int(preview["serviceId"]) == service_id and preview["serviceName"] == "Coupe test"
+    assert preview["staffId"] is None and int(preview["price"]) == 1500
+    assert preview["time"] in expect(guest.request(
+        f"availability.php?salonId={salon_id}&serviceId={service_id}&date={preview['date']}"
+    ), 200)["slots"]
     assert not expect(guest.request("salons.php?q=visage&categorie=coiffeur"), 200)["salons"]
     for payload in search_services[:2]:
         expect(professional.request("professional-services.php", {**payload, "isActive": False}), 200)
@@ -300,12 +317,17 @@ def main():
     assert sorted(status for status, _ in results) == [201, 409], results
 
     expect(professional.request("professional-salon.php", salon_payload(salon, public=False)), 200)
+    assert expect(first.request(favorites), 200)["salons"] == []
     expect(first.request("appointments.php", {**booking, "time": "14:00"}), 404)
     expect(first.request("appointments.php", {"action": "cancel", "appointmentId": appointment_id, "expectedVersion": 4}), 200)
     expect(professional.request("appointments.php", {"action": "cancel", "appointmentId": second_id, "expectedVersion": 1}), 200)
     notification_counts = expect(admin.request("admin-notifications.php"), 200)["counts"]
     assert notification_counts["queued"] == 10 and notification_counts["cancelled"] == 10
     expect(professional.request("professional-salon.php", salon_payload(salon)), 200)
+    expect(second.request(favorites, {**favorite, "favorite": False}), 200)
+    assert len(expect(first.request(favorites), 200)["salons"]) == 1
+    expect(first.request(favorites, {**favorite, "favorite": False}), 200)
+    assert expect(first.request(favorites), 200)["salons"] == []
     assert "09:00" in expect(guest.request(available), 200)["slots"]
     expect(professional.request("professional-services.php", {**service_payload, "id": service_id, "isActive": False}), 200)
     expect(first.request("appointments.php", {**booking, "time": "15:00"}), 422)
@@ -337,6 +359,12 @@ def main():
     assert "11:00" in expect(guest.request(available + f"&staffId={staff_b['id']}"), 200)["slots"]
     team_slots = expect(guest.request(available), 200)
     assert len(team_slots["staff"]) == 2 and team_slots["slots"] == []
+    team_url = available + "&anyStaff=1&suggestNext=1"
+    combined = expect(guest.request(team_url), 200)
+    assert combined["staffBySlot"]["09:00"] == int(staff_a["id"])
+    assert "12:00" not in combined["slots"] and "12:15" not in combined["slots"]
+    assert combined["slots"] == sorted(set(combined["staffBySlot"])) and combined["nextSlot"] is None
+    expect(first.request("appointments.php", booking), 422)
     staff_a_hours = [{
         **hour, "opens_at": hour["opens_at"][:5], "closes_at": hour["closes_at"][:5],
         "pause_starts_at": hour["pause_starts_at"][:5] if hour["pause_starts_at"] else "",
@@ -379,6 +407,14 @@ def main():
     staff_appointment_b = expect(second.request("appointments.php", {
         **staff_booking, "time": "13:00", "staffId": int(staff_b["id"]),
     }), 201)["appointmentId"]
+    combined = expect(guest.request(team_url), 200)
+    assert "13:00" not in combined["slots"] and combined["staffBySlot"]["14:00"] == int(staff_b["id"])
+    assert combined["staffBySlot"]["15:00"] == int(staff_b["id"])
+    assert combined["staffBySlot"]["15:30"] == int(staff_a["id"])
+    editing = expect(first.request(team_url + f"&appointmentId={staff_appointment_a}"), 200)
+    assert editing["staffBySlot"]["14:00"] == int(staff_a["id"])
+    preview = expect(guest.request(f"salons.php?q={SUFFIX}"), 200)["salons"][0]["nextSlot"]
+    assert preview["staffId"] in (int(staff_a["id"]), int(staff_b["id"]))
     expect(second.request("appointments.php", {**staff_booking, "time": "14:15"}), 409)
     agenda_a = expect(professional.request(f"appointments.php?date={booking_day}&staffId={staff_a['id']}"), 200)["appointments"]
     assert len(agenda_a) == 1 and agenda_a[0]["staff_name"] == "Collaboratrice A"

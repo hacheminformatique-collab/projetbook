@@ -239,8 +239,8 @@ try {
     } else {
         if (!$professional) bookili_public_salon($pdo, $salonId);
         $service = bookili_selected_services($pdo, $salonId, $serviceIds);
-        $staff = bookili_salon_staff($pdo, $salonId);
-        if (count($staff) > 0 && $staffId === 0) {
+        $schedule = bookili_schedules($pdo, [$salonId], $day, $day, $appointmentId ?? 0)[$salonId];
+        if ($schedule['staff'] && $staffId === 0) {
             $pdo->rollBack();
             bookili_json_response(422, ['error' => 'Choisissez un collaborateur pour ce rendez-vous.']);
         }
@@ -249,8 +249,8 @@ try {
             $pdo->rollBack();
             bookili_json_response(409, ['error' => 'Le tarif ou la durée a changé. Rechargez la page pour consulter la prestation avant de confirmer.']);
         }
-        $slots = bookili_slots($pdo, $salonId, $service, $day, $appointmentId ?? 0, $staffId);
-        if (!in_array($time, $slots, true)) {
+        $slots = bookili_day_slots($schedule, $day, $service['duration_minutes'], $staffId);
+        if (!array_key_exists($time, $slots)) {
             $pdo->rollBack();
             bookili_json_response(409, ['error' => 'Ce créneau n’est plus disponible. Choisissez un autre horaire.']);
         }

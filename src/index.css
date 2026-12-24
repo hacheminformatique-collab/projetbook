@@ -148,6 +148,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .coming-card > p:not(.eyebrow) { color: #535b63; line-height: 1.7; }
 .back-link { display: inline-block; margin-top: 18px; background: var(--rose-ink); color: white; border-radius: 9px; padding: 14px 20px; }
 
+html:has(.results-page) { overflow-anchor: none; scroll-behavior: auto; }
 .results-page { min-height: calc(100svh - 140px); padding: 130px 24px 80px; background: #f7f7f7; }
 .results-inner { width: min(100%, 980px); margin: auto; }
 .results-back { display: inline-block; margin-bottom: 48px; color: #4c5865; font-size: 14px; }
@@ -257,9 +258,8 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 .agenda-new-client h3 { margin-bottom: 4px; }
 .agenda-create-form { padding-bottom: 32px; }
 .agenda-cash-button { width: 100%; margin-top: 16px; }
-.agenda-add-button { position: fixed; right: 26px; bottom: 26px; z-index: 8; width: 58px; height: 58px; border: 0; border-radius: 50%; background: var(--rose); color: #381a2a; font-size: 36px; line-height: 1; box-shadow: 0 4px 16px #381a2a30; cursor: pointer; }
-.agenda-add-button:hover { background: #ffbad5; transform: translateY(-1px); }
-.agenda-add-button:focus-visible { outline: 3px solid var(--rose-ink); outline-offset: 3px; }
+.agenda-shortcuts { display: flex; align-items: stretch; gap: 6px; }
+.agenda-shortcuts .agenda-add-button { background: var(--rose); color: #381a2a; border-color: var(--rose); font-weight: 700; }
 .agenda-history { margin-block: 18px; padding: 12px; background: var(--rose-wash); border-radius: 8px; }
 .agenda-history summary { cursor: pointer; font-weight: 600; }
 .agenda-history article { margin-top: 12px; }
@@ -405,6 +405,13 @@ a.pro-public-link { color: var(--pro-accent); text-decoration: underline; }
 .salon-presentation-image { width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: #f3f4f5; }
 .salon-presentation-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .salon-grid .eyebrow { text-align: left; }
+.next-slot { display: grid; gap: 4px; width: 100%; margin: 12px 0; padding: 12px; background: var(--rose-wash); color: var(--rose-ink); border: 1px solid var(--rose); border-radius: 10px; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.next-slot:hover, .next-slot:focus-visible { background: var(--rose-soft); }
+.next-slot span { font-size: 14px; }
+.favorite-toggle { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 0; border: 0; background: transparent; color: var(--rose-ink); font: inherit; font-size: 14px; cursor: pointer; }
+.favorite-toggle span { font-size: 23px; }
+.favorite-toggle:hover, .favorite-toggle:focus-visible { text-decoration: underline; }
+.client-favorites .service-row { flex-wrap: wrap; overflow-wrap: anywhere; }
 .booking-content { max-width: 850px; }
 .booking-steps { display: flex; list-style: none; padding: 0; gap: 4px; color: #59616b; }
 .booking-steps li { flex: 1; text-align: center; padding: 10px 2px; border-bottom: 3px solid #e8e1e5; font-size: clamp(12px, 3vw, 15px); }
@@ -742,8 +749,9 @@ button:disabled { cursor: wait; opacity: .6; }
   .pro-planning .agenda-day-column-absent .agenda-slot-unavailable { background: repeating-linear-gradient(135deg, #f2edf1 0 6px, #eae3e9 6px 7px); }
   .pro-planning .pro-agenda > :is(.form-message, [role="status"]) { margin: 0; padding: 6px 12px; }
 }
-@media (760px < width <= 1000px) {
+@media (760px < width <= 1360px) {
   .agenda-toolbar-clock > span { display: none; }
+  .agenda-toolbar .admin-nav-link, .agenda-toolbar select { padding-inline: 6px; }
 }
 @media (max-width: 760px) {
   .pro-workspace { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
@@ -802,7 +810,8 @@ button:disabled { cursor: wait; opacity: .6; }
   .pro-agenda .agenda-booking { flex-direction: row; align-items: baseline; gap: 4px; white-space: nowrap; }
   .pro-agenda .agenda-booking strong { flex: none; }
   .pro-agenda .agenda-booking span { flex-shrink: 0; }
-  .pro-agenda .agenda-add-button { bottom: calc(76px + env(safe-area-inset-bottom)); right: 16px; }
+  .agenda-shortcuts { flex: none; padding: 6px; background: #fff; border-top: 1px solid #e6dfe4; }
+  .agenda-shortcuts .admin-nav-link { flex: 1 0 auto; min-height: 44px; padding: 5px; font-size: 13px; cursor: pointer; }
 }
 .cash-checkout-form,
 .cash-journal-layout { display: grid; gap: 14px; align-items: start; }

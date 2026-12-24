@@ -22,7 +22,7 @@ maquettes mobiles dans ce lot.
 | 20–23 + PDF · Pilotage | Statistiques par période et équipe, panier moyen, taux de retour et ventes par catégorie. | Voir les critères du tableau de bord ci-dessous. |
 | 24–28 · Cartes et cures | Cartes émises et expirées, soldes et export. | Isoler l’historique des utilisations et ses exports ; ajouter cures émises, consommées et expirées. |
 | 29–32 · Stocks | Seuils, catégories, fournisseurs, commandes et réceptions, mouvements, comptages individuels et en masse. | Distinguer valorisation d’achat et de vente ; ajouter une vue consolidée des inventaires et de leurs écarts. |
-| 33–35 · Clients | Recherche, notes, historique, création depuis l’agenda, accès direct sur mobile. | Création autonome, RDV depuis la fiche, restauration et fusion contrôlée des doublons sans affecter les autres salons. |
+| 33–35 · Clients | Recherche, notes, historique, création depuis l’agenda, RDV depuis la fiche et accès direct sur mobile. | Création autonome, restauration et fusion contrôlée des doublons sans affecter les autres salons. |
 | 36–40 · Avis | La modération existante porte sur le contenu du salon, pas les avis. | Dépôt, modération, motifs de refus, réponse et statistiques par prestation et collaborateur. |
 | 41–46 · Analyse clients | Dépenses et fréquence individuelles sur les visites avec vente. | Classements par période, distinction prestation/revente, nouveaux clients par origine et répartition géographique. |
 | 47–49 · Agenda | Catalogue, collaborateurs et horaires, visibilité des informations du RDV et bouton d’ajout. | Compétences, ordre, duplication, couleurs, aperçu et historique des changements de tarifs en masse. |
@@ -31,14 +31,14 @@ maquettes mobiles dans ce lot.
 | 57–60 · Établissement | Coordonnées, visibilité, message, descriptif, galerie modérée et couverture. | Lien CGV, recadrage et téléchargement ; localisation sur carte à cadrer. |
 | 61 · Notifications | Envois transactionnels et suivi des échecs côté administration. | Préférences par événement, destinataires et cloche mobile. |
 | 62–64 · Horaires | Horaires hebdomadaires, pauses, fermetures et affichage de la journée complète. | Horaires exceptionnels partiels, plage d’affichage personnalisée et activation des réservations indépendante de la publication. |
-| 65–68 · Réservation | Fenêtre commune de 60 jours et contrôle des disponibilités. | Paramétrer délais, annulation, fréquence par prestation, jours fériés en Algérie et liste d’attente. |
+| 65–68 · Réservation | Fenêtre commune de 60 jours, premier collaborateur disponible et suggestion du prochain créneau libre. | Paramétrer délais, annulation, fréquence par prestation, jours fériés en Algérie et liste d’attente. |
 | 69–71 · Accès | Compte professionnel et équipe de planning distincts. | Comptes employés, permissions et révocation des sessions ; intégrations Google/Meta séparées. |
 | 72 · RDV annulés | Annulation et historique client. | Journal des RDV annulés sur 30 jours et reprise avec nouveau contrôle des disponibilités. Le journal des ventes annulées ne le remplace pas. |
 | 73–78 · RDV | Non-présentations et taux de retour, filtre par équipe, statistiques accessibles sur PC et mobile. | Distinguer origine en ligne/en salon, nouveaux clients, tranches horaires et détail des absences par prestation et collaborateur. |
 | 79–81 · Occupation | Disponibilités et horaires connus. | Grille jour/heure et taux par prestation et collaborateur ; définir le temps disponible hors pauses, fermetures et absences. |
 | 82 · Fiches | Coordonnées, notes privées, dépenses et fréquence. | Champs configurables, visibilité et caractère obligatoire à définir selon la finalité. |
 | 83–84 · Accueil | Recherche centrée « Salon ou prestation » puis « Ville en Algérie », couverture pleine hauteur, en-tête transparent puis clair, FAQ en dessous. | Conserver le rose BOOKILI et les raccourcis métiers sous la recherche plutôt que dupliquer le menu. Pas de bouton « Offrir » actif. |
-| 85–87 · Annuaire | Cartes avec ou sans image, commune et wilaya, tri, catégorie, retour aux filtres, page, position et focus du salon. | Les deux ou quatre formulaires des captures 86–87 ne sont pas reproduits sur la version locale. Vérifier sur l’hébergement qu’une seule barre reste affichée après plusieurs recherches identiques. |
+| 85–87 · Annuaire | Cartes avec ou sans image, prochain créneau, favoris, commune et wilaya, tri, catégorie, retour aux filtres, page, position et focus du salon. | Les deux ou quatre formulaires des captures 86–87 ne sont pas reproduits sur la version locale. Vérifier sur l’hébergement qu’une seule barre reste affichée après plusieurs recherches identiques. |
 
 **Tableau de bord (20–23 et PDF).** Prévoir une vue imprimable affichant
 période, équipe, inclusion des clients de passage, jours ouvrés et personnes
@@ -53,8 +53,8 @@ règles de calcul pour BOOKILI.
 ## Ordre des travaux
 
 1. Comparaison des références reçues : synthèse ci-dessus ; fidélité sur appareils réels à confirmer.
-2. Ergonomie : premier lot intégré (navigation, panier, recherche, progression de réservation et nouvelle réservation depuis l’historique). Restent les premières disponibilités dans l’annuaire, le prochain jour libre, le premier collaborateur disponible, les favoris, les raccourcis et alertes métier.
-3. Agenda et fichier clients : prise de RDV depuis la fiche, compétences, personnalisation, doublons et avis.
+2. Ergonomie : navigation, panier, recherche, progression, nouvelle réservation depuis l’historique, disponibilités, favoris et raccourcis de l’agenda intégrés. Restent les alertes métier (stock faible, impayés, notifications).
+3. Agenda et fichier clients : RDV depuis la fiche intégré. Restent notamment création de fiches sans RDV, compétences, personnalisation, doublons et avis.
 4. Caisse : ventes mixtes liées aux RDV, échéances, remises, fidélité, forfaits et justificatifs adaptés à l’Algérie.
 5. Statistiques et réglages : indicateurs du PDF, occupation et paramètres de réservation.
 6. Administration : accès employés, notifications, consultation des paiements et factures côté professionnel, règles d’abonnement avant automatisation.
@@ -158,6 +158,13 @@ détail des dépenses liées aux rendez-vous (total, montant encaissé et cartes
 cadeaux utilisées, hors ventes annulées) et la fréquence des visites (nombre
 de jours de visite, dernière visite et intervalle moyen). La fréquence compte
 seulement les rendez-vous terminés avec vente non annulée, une fois par jour.
+
+Les favoris sont associés au compte client et accessibles dans l’annuaire,
+sur la fiche du salon et depuis l’espace client. Migration : `034_client_favorites.sql`.
+Les suggestions de créneaux respectent le choix du collaborateur et la durée
+cumulée des prestations. Elles ne bloquent pas l’horaire avant confirmation.
+Les raccourcis du planning ouvrent un nouveau RDV, la création d’un client
+avec RDV ou la caisse, sans effacer un panier en cours.
 
 ## Paiements à garder en attente
 

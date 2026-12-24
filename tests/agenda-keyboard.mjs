@@ -92,6 +92,7 @@ try {
       { id: 23, subject: "Ancienne campagne", status: "cancelled", created_at: "2026-11-17 10:00:00", completed_at: null, recipients: 1, sent: 0, pending: 0, retrying: 0, failed: 0, cancelled: 1, next_retry: null },
     ];
     window.clientBookingTest = location.pathname.startsWith("/masalledereception/salons/");
+    window.favoriteSalons = [];
     window.clientBookingGuest = new URLSearchParams(location.search).get("bookingTest") === "guest";
     window.multiGuestTest = new URLSearchParams(location.search).get("multiTest") === "1";
     window.multiBookingTest = new URLSearchParams(location.search).get("multiTest") === "booking";
@@ -209,6 +210,15 @@ try {
         }
       } else if (url.pathname.endsWith("/api/client-profile.php")) {
         data = { email: "client@example.test", profile: { first_name: "Test", last_name: "Client", phone_number: "0550123456", date_of_birth: "1990-01-01", marketing_consent: 0 } };
+      } else if (url.pathname.endsWith("/api/client-favorites.php")) {
+        if (options?.method === "POST") {
+          const body = JSON.parse(options.body);
+          if (options.headers["X-CSRF-Token"] !== "test" || ![1, 2].includes(body.salonId)) throw Error("Unexpected favorite");
+          const salon = body.salonId === 1 ? { id: 1, name: "Salon test", city: "Sétif" }
+            : { id: 2, name: "Salon de Ghazaouet", city: "Ghazaouet" };
+          window.favoriteSalons = body.favorite ? [salon] : [];
+          data = { favorite: body.favorite };
+        } else data = { salons: window.favoriteSalons };
       } else if (url.pathname.endsWith("/api/salons.php")) {
         if (url.searchParams.has("id")) {
           data = {
@@ -230,7 +240,8 @@ try {
           window.directoryRequests = (window.directoryRequests || 0) + 1;
           const ghazaouet = window.directoryQuery.ville === "Ghazaouet" && window.directoryQuery.wilaya === "13";
           data = {
-            salons: ghazaouet ? [{ id: 2, name: "Salon de Ghazaouet", city: "Ghazaouet", wilaya_code: "13", from_price: 1000 }] : [],
+            salons: ghazaouet ? [{ id: 2, name: "Salon de Ghazaouet", city: "Ghazaouet", wilaya_code: "13", from_price: 1000,
+              nextSlot: { serviceId: 1, serviceName: "Coupe test", price: 1000, date: "2026-11-20", time: "11:30", staffId: 1 } }] : [],
             hasMore: window.directoryQuery.tri === "prix" && !window.directoryQuery.page,
           };
         }
@@ -460,6 +471,14 @@ try {
           { id: 1, name: "Sonia", is_absent: false }, { id: 2, name: "Lina", is_absent: true },
           ],
         };
+        if (window.teamBooking && !selectedStaff && url.searchParams.get("anyStaff") === "1") {
+          const full = url.searchParams.get("date") === "2026-11-20";
+          data = {
+            staff: [{ id: 1, name: "Sonia" }, { id: 2, name: "Lina" }],
+            slots: full ? [] : ["10:30", "11:00", "11:30"], staffBySlot: full ? {} : { "10:30": 1, "11:00": 2, "11:30": 1 },
+            nextSlot: full && url.searchParams.get("suggestNext") === "1" ? { date: "2026-11-21", time: "11:00", staffId: 1 } : null,
+          };
+        }
       } else if (url.pathname.endsWith("/api/appointments.php")) {
         if (window.clientBookingTest && options?.method !== "POST") {
           data = { appointments: url.searchParams.get("filter") === "past"
@@ -507,6 +526,9 @@ try {
     const grid = document.querySelector('.agenda-scroll').getBoundingClientRect();
     return toolbar.height <= 60 && Math.abs(grid.top - toolbar.bottom) <= 1 && grid.height >= innerHeight * .8;
   })()`), true, "the desktop grid begins directly below the compact toolbar");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  assert.equal(await evaluate("document.querySelector('.agenda-toolbar').offsetHeight <= 60"), true);
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate("document.querySelector('.agenda-desktop-options').open"), false);
   await evaluate("void document.querySelector('.agenda-desktop-options summary').click()");
   await evaluate("void document.querySelector('.agenda-full-day input').click()");
@@ -519,6 +541,7 @@ try {
   await waitFor("!document.querySelector('.agenda-create')");
   await evaluate("window.hideAgendaAdd = true; Array.from(document.querySelectorAll('.agenda-toolbar button')).find(b => b.textContent === 'Actualiser').click()");
   await waitFor("!!document.querySelector('.agenda-slot-free') && !document.querySelector('.agenda-toolbar-add')");
+  assert.equal(await evaluate("document.querySelector('.agenda-shortcuts').textContent"), "Encaisser");
   await evaluate("window.hideAgendaAdd = false; Array.from(document.querySelectorAll('.agenda-toolbar button')).find(b => b.textContent === 'Actualiser').click()");
   await waitFor("!!document.querySelector('.agenda-toolbar-add')");
   assert.equal(await evaluate("document.querySelectorAll('.agenda-day-column:not(.agenda-day-column-absent) .agenda-slot-free[tabindex=\"0\"]').length"), 1);
@@ -822,6 +845,17 @@ try {
   await waitFor("document.querySelectorAll('.agenda-day-column').length === 1");
   assert.equal(await evaluate("document.querySelector('[aria-label=\"Période en cours\"]')"), null);
   assert.equal(await evaluate("!!document.querySelector('.agenda-add-button') && !document.querySelector('.agenda-toolbar-add')"), true);
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+  assert.equal(await evaluate("document.querySelector('.agenda-shortcuts').scrollWidth <= innerWidth"), true);
+  await evaluate("Array.from(document.querySelectorAll('.agenda-shortcuts button')).find(b => b.textContent.includes('Nouveau client')).click()");
+  await waitFor("!!document.querySelector('.agenda-new-client input[type=email]')");
+  await key("Escape");
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await evaluate("document.querySelector('.agenda-shortcuts button:last-child').click()");
+  await waitFor("!!document.querySelector('.pro-panel .service-list button')");
+  assert.equal(await evaluate("document.querySelector('.cash-mobile-nav').open"), false);
+  await evaluate("document.querySelector('.pro-mobile-tabs button').click()");
+  await waitFor("!!document.querySelector('.agenda-team-trigger')");
   await evaluate("document.querySelector('.agenda-team-trigger').click()");
   await waitFor("document.querySelector('.agenda-team-dialog').open");
   const toggleTeam = (label) => evaluate(`Array.from(document.querySelectorAll('.agenda-team-dialog label')).find(label => label.textContent.trim() === ${JSON.stringify(label)}).querySelector('input').click()`);
@@ -889,6 +923,12 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await evaluate("void document.querySelector('.client-directory-profile-bar button').click()");
   assert.equal(await evaluate("document.activeElement.textContent"), "Ouvrir la fiche");
+  await evaluate("document.activeElement.click()");
+  await waitFor("!!document.querySelector('.client-profile-actions button')");
+  await evaluate("document.querySelector('.client-profile-actions button').click()");
+  await waitFor("document.querySelector('.agenda-client-selected')?.textContent.includes('Test Client')");
+  assert.equal(await evaluate("!!document.querySelector('.agenda-create .agenda-service-picker')"), true);
+  await key("Escape");
   const mobileTab = (index) => evaluate(`document.querySelectorAll('.pro-mobile-tabs button')[${index}].click()`);
   await mobileTab(1);
   await waitFor("!!document.querySelector('.cash-mobile-nav[open] .cash-menu-group button')");
@@ -902,7 +942,7 @@ try {
   })()`);
   await mobileTab(0);
   await waitFor("!!document.querySelector('.agenda-booking')");
-  await mobileTab(1);
+  await evaluate("document.querySelector('.agenda-shortcuts button:last-child').click()");
   await waitFor("document.querySelector('.cash-resume')?.textContent.includes('2 × Shampooing')");
   assert.equal(await evaluate("document.querySelector('.cash-mobile-nav').open"), false);
   await evaluate("document.querySelector('.cash-resume .auth-submit').click()");
@@ -1238,19 +1278,29 @@ try {
 
   const directoryUrl = `${origin}/masalledereception/recherche?q=coiffure&ville=Ghazaouet&wilaya=13&tri=prix&categorie=coiffeur&page=2#categories`;
   await send("Page.navigate", { url: directoryUrl });
-  for (const back of ["document.querySelector('.booking-content .results-back').click()", "history.back()"]) {
-    await waitFor("!!document.querySelector('.salon-grid a')");
+  for (const [link, back] of [[".back-link", "document.querySelector('.booking-content .results-back').click()"], [".next-slot", "history.back()"]]) {
+    await waitFor("document.querySelector('.salon-grid .next-slot')?.textContent.includes('Demain à 11:30')");
     const top = await evaluate("window.scrollTo({top: 320, behavior: 'instant'}); window.scrollY");
     assert.ok(top > 0);
-    await evaluate("document.querySelector('.salon-grid a').click()");
+    await evaluate(`document.querySelector('.salon-grid ${link}').click()`);
     await waitFor("!!document.querySelector('.booking-content h1')");
+    if (link === ".next-slot") {
+      await waitFor("document.querySelector('.booking-time-option input[value=\"11:30\"]')?.checked");
+      assert.equal(await evaluate("document.querySelector('.booking-content select').value"), "1");
+      assert.equal(await evaluate("document.querySelector('.booking-content input[type=date]').value"), "2026-11-20");
+    } else assert.equal(await evaluate("document.querySelectorAll('.booking-content input:checked').length"), 0);
+    assert.equal(await evaluate("window.appointmentMutations"), 0);
     await evaluate(back);
-    await waitFor("document.activeElement.matches('.salon-grid a')");
+    await waitFor(`document.activeElement.matches('.salon-grid ${link}')`);
     assert.equal(await evaluate("location.href"), directoryUrl);
     assert.equal(await evaluate("window.scrollY"), top);
     assert.equal(await evaluate("document.querySelectorAll('.results-filters').length"), 1);
     assert.deepEqual(await filterValues(), { q: "coiffure", ville: "Ghazaouet", wilaya: "13", tri: "prix" });
   }
+  await evaluate("window.clientBookingTest = true; document.querySelector('.results-filters').requestSubmit()");
+  await waitFor("!!document.querySelector('.salon-grid button.favorite-toggle')");
+  await evaluate("document.querySelector('.salon-grid button.favorite-toggle').click()");
+  await waitFor("window.favoriteSalons[0]?.id === 2");
 
   await send("Page.navigate", { url: `${origin}/masalledereception/salons/1` });
   await waitFor("document.querySelector('.booking-content h1')?.textContent === 'Salon test'");
@@ -1272,16 +1322,47 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.booking-review')"), false);
   console.log("Mobile booking time selection passed.");
 
-  await send("Page.navigate", { url: `${origin}/masalledereception/salons/1?bookingTest=guest` });
-  await waitFor("document.querySelector('.booking-content h1')?.textContent === 'Salon test' && document.querySelector('.booking-content a.inline-link')?.textContent.includes('Connexion')");
-  await evaluate("document.querySelector('.booking-content input[name=bookingService][value=\"1\"]').click()");
-  await waitFor("document.querySelector('.booking-content select')?.querySelector('option[value=\"1\"]')?.textContent === 'Sonia'");
+  await evaluate("window.teamBooking = true; document.querySelector('.booking-content input[name=bookingService]').click()");
+  await waitFor("!document.querySelector('.booking-time-option')");
+  await evaluate("document.querySelector('.booking-content input[name=bookingService]').click()");
+  await waitFor("document.querySelector('.booking-content select')?.selectedOptions[0].textContent === 'Premier collaborateur disponible'");
+  await evaluate("document.querySelector('.booking-time-option input[value=\"11:00\"]').click()");
+  assert.match(await evaluate("document.querySelector('.booking-summary').textContent"), /Lina/);
+  await evaluate(`(() => {
+    const input = document.querySelector('.booking-content input[type=date]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '2026-11-20');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor("document.querySelector('.booking-content .next-slot')?.textContent.includes('Sonia')");
+  assert.equal(await evaluate("document.querySelector('.booking-content button[type=submit]').disabled"), true);
+  await evaluate("document.querySelector('.booking-content .next-slot').click()");
+  await waitFor("document.querySelector('.booking-time-option input[value=\"11:00\"]')?.checked");
+  assert.equal(await evaluate("window.availabilityQuery.date"), "2026-11-21");
+  assert.equal(await evaluate("window.availabilityQuery.staffId"), "1");
+  assert.equal(await evaluate("window.appointmentMutations"), 0);
   await evaluate(`(() => {
     const select = document.querySelector('.booking-content select');
-    select.value = '1';
+    select.value = '';
     select.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await waitFor("document.querySelectorAll('.booking-time-option').length === 4");
+  await waitFor("document.querySelectorAll('.booking-time-option').length === 3");
+  await evaluate("document.querySelector('.booking-time-option input[value=\"11:00\"]').click()");
+  await evaluate("window.bookingConfirmationTest = true; document.querySelector('.booking-content button[type=submit]').click()");
+  await waitFor("document.querySelector('.booking-confirmation')?.textContent.includes('Lina')");
+  assert.equal(await evaluate("window.bookingPayload.staffId"), 2);
+  await evaluate("document.querySelector('button.favorite-toggle').click()");
+  await waitFor("document.querySelector('.favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
+  await evaluate("document.querySelector('.commercial-header a.admin-nav-link').click()");
+  await waitFor("document.querySelector('.client-favorites a')?.textContent.includes('Salon test')");
+  await evaluate("document.querySelector('.client-favorites button').click()");
+  await waitFor("document.querySelector('.client-favorites')?.textContent.includes('Ajoutez vos établissements')");
+  console.log("First available collaborator, next free day, explicit confirmation and account favorites passed.");
+
+  await send("Page.navigate", { url: `${origin}/masalledereception/salons/1?bookingTest=guest` });
+  await waitFor("document.querySelector('.booking-content h1')?.textContent === 'Salon test' && document.querySelector('.booking-content a.inline-link')?.textContent.includes('Connexion')");
+  await evaluate("window.teamBooking = true; document.querySelector('.booking-content input[name=bookingService][value=\"1\"]').click()");
+  await waitFor("document.querySelector('.booking-content select')?.querySelector('option[value=\"1\"]')?.textContent === 'Sonia'");
+  assert.equal(await evaluate("document.querySelector('.booking-content select').value"), "");
   await evaluate("document.querySelector('.booking-time-option input[value=\"10:30\"]').click()");
   const loginUrl = await evaluate("document.querySelector('.booking-content a.inline-link').href");
   const returnTo = new URL(loginUrl).searchParams.get("retour");
@@ -1369,7 +1450,7 @@ try {
   assert.equal(await evaluate("document.querySelector('.booking-content input[type=date]').value"), "2026-11-20");
   assert.equal(await evaluate("document.querySelectorAll('.booking-time-option input:checked').length"), 0);
   assert.equal(await evaluate("document.querySelector('.booking-content button[type=submit]').disabled"), true);
-  assert.deepEqual(await evaluate("window.availabilityQuery"), { salonId: "1", serviceIds: "1", date: "2026-11-20", staffId: "1", appointmentId: "55" });
+  assert.deepEqual(await evaluate("window.availabilityQuery"), { salonId: "1", serviceIds: "1", date: "2026-11-20", staffId: "1", appointmentId: "55", suggestNext: "1" });
   await evaluate("document.querySelector('.commercial-header a.admin-nav-link').click()");
   await waitFor("document.querySelectorAll('.appointment-list .appointment-card').length === 2");
   await evaluate("window.clientAppointments[0].service_name = 'Résumé incorrect'; document.querySelector('.booking-toolbar button').click()");

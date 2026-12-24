@@ -113,7 +113,7 @@ try {
 if ($pdo instanceof PDO) {
     $tables = [
         'accounts', 'password_resets', 'registration_rate_limits', 'platform_setup', 'homepage_image',
-        'client_profiles', 'client_marketing_preferences', 'professional_applications', 'professional_profiles',
+        'client_profiles', 'client_marketing_preferences', 'client_favorites', 'professional_applications', 'professional_profiles',
         'salons', 'salon_profile_entries', 'salon_photos', 'services', 'salon_hours', 'salon_closures',
         'staff_members', 'staff_hours', 'staff_absences', 'appointments', 'appointment_private_notes',
         'professional_client_notes', 'appointment_services', 'notification_outbox', 'products', 'stock_movements', 'stock_suppliers',

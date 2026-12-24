@@ -291,8 +291,8 @@ function AppointmentDetail({ appointment, agenda, csrfToken, onClose, onChanged,
 function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
   const [query, setQuery] = useState("");
   const [clients, setClients] = useState(null);
-  const [client, setClient] = useState(null);
-  const [newClient, setNewClient] = useState(false);
+  const [client, setClient] = useState(initial?.client ?? null);
+  const [newClient, setNewClient] = useState(!!initial?.newClient);
   const [clientForm, setClientForm] = useState({ firstName: "", lastName: "", email: "", phone: "", dateOfBirth: "" });
   const [serviceIds, setServiceIds] = useState([]);
   const [staffId, setStaffId] = useState(initial?.staffId && agenda.staff.some((item) => String(item.id) === String(initial.staffId)) ? String(initial.staffId) : "");
@@ -349,7 +349,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
     const controller = new AbortController();
     setLoadingSlots(true);
     const params = new URLSearchParams({
-      salonId: agenda.salonId, serviceIds: availabilityKey, date,
+      salonId: agenda.salonId, serviceIds: availabilityKey, date, professional: "1",
       ...(staffId ? { staffId } : {}),
     });
     apiRequest(`availability.php?${params}`, { signal: controller.signal })
@@ -411,7 +411,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
       <form className="auth-form agenda-create-form" onSubmit={submit}>
       {newClient && <section className="agenda-new-client">
         <h3>Inscription d’un nouveau client</h3>
-        <p className="field-hint">L’adresse e-mail est nécessaire à la confirmation. Le client pourra définir son mot de passe via « Mot de passe oublié ».</p>
+        <p className="field-hint">La fiche sera créée à la confirmation du rendez-vous. Le client pourra définir son mot de passe via « Mot de passe oublié ».</p>
         <div className="auth-grid">
           <label>Prénom<input required maxLength={100} value={clientForm.firstName} onChange={(event) => setClientForm({ ...clientForm, firstName: event.target.value })} /></label>
           <label>Nom<input required maxLength={100} value={clientForm.lastName} onChange={(event) => setClientForm({ ...clientForm, lastName: event.target.value })} /></label>
@@ -459,7 +459,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
   </div>;
 }
 
-export default function ProfessionalAgenda({ csrfToken, date, setDate, preferences, onPreferences, filtersTarget, onCheckout, onViewSale }) {
+export default function ProfessionalAgenda({ csrfToken, date, setDate, createSlot, setCreateSlot, preferences, onPreferences, filtersTarget, onCheckout, onViewSale }) {
   const [response, setResponse] = useState(null);
   const { view, scale, fullDay, hiddenStaff, mobileStaff } = preferences;
   const [now, setNow] = useState(() => new Date());
@@ -468,7 +468,6 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, preferenc
   const [selected, setSelected] = useState(null);
   const [dropTarget, setDropTarget] = useState("");
   const [dragged, setDragged] = useState(null);
-  const [createSlot, setCreateSlot] = useState(null);
   const [focusedSlots, setFocusedSlots] = useState({});
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   const teamDialog = useRef(null);
@@ -484,7 +483,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, preferenc
     showTime: true, showClient: true, showServices: true, showNote: true, showAddButton: true,
   };
   const closeDetail = useCallback(() => setSelected(null), []);
-  const closeCreate = useCallback(() => setCreateSlot(null), []);
+  const closeCreate = useCallback(() => setCreateSlot(null), [setCreateSlot]);
   useEffect(() => {
     const query = window.matchMedia("(max-width: 760px)");
     const update = () => setMobile(query.matches);
@@ -560,6 +559,19 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, preferenc
   }
   const fullDayOption = <label className="agenda-full-day"><input type="checkbox" checked={fullDay} onChange={(event) => onPreferences({ fullDay: event.target.checked })} /> Afficher de 0 h à 24 h</label>;
   const canAdd = days && displaySettings.showAddButton;
+  function startBooking(newClient) {
+    const bookingDate = date >= algerianDate() && date <= maxBookingDate ? date : algerianDate();
+    const staffId = mobile && visible.length === 1 && Number(visible[0].is_active) ? String(visible[0].id) : "";
+    setCreateSlot({ date: bookingDate, staffId, newClient });
+  }
+  const shortcuts = days && <div className="agenda-shortcuts" role="group" aria-label="Actions rapides">
+    {canAdd && <>
+      <button className={`admin-nav-link ${mobile ? "agenda-add-button" : "agenda-toolbar-add"}`} type="button" aria-label="Créer un rendez-vous"
+        onClick={() => startBooking(false)}>{mobile ? "+ RDV" : "+ Rendez-vous"}</button>
+      <button className="admin-nav-link" type="button" onClick={() => startBooking(true)}>Nouveau client + RDV</button>
+    </>}
+    <button className="admin-nav-link" type="button" onClick={() => onCheckout()}>Encaisser</button>
+  </div>;
   return <div className={`pro-agenda${dragged ? " agenda-dragging" : ""}`}>
     <div className="agenda-mobile-heading">
       <button type="button" className="admin-nav-link" aria-label="Jour précédent" onClick={() => navigateDate(dayOffset(date, -1))}>‹</button>
@@ -597,7 +609,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, preferenc
       </details>}
       <div className="agenda-toolbar-clock">{!mobile && <span>Heure d’Algérie</span>} <time className="agenda-clock" aria-label="Heure actuelle en Algérie">{localClock.format(now)}</time></div>
       <button className="admin-nav-link" type="button" onClick={() => { setSelected(null); setRevision((value) => value + 1); }}>Actualiser</button>
-      {!mobile && canAdd && <button className="admin-nav-link agenda-toolbar-add" type="button" aria-label="Créer un rendez-vous" onClick={() => setCreateSlot({ date })}>+ Rendez-vous</button>}
+      {!mobile && shortcuts}
     </div>
     {mobile && <div className="agenda-planning-options">{fullDayOption}</div>}
     {mobile ? <dialog ref={teamDialog} className="agenda-team-dialog" aria-labelledby="agenda-team-title"
@@ -729,9 +741,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, preferenc
         })}
       </div>
     </div>}
-    {mobile && canAdd && <button className="agenda-add-button" type="button" aria-label="Créer un rendez-vous" onClick={() => setCreateSlot({
-      date, staffId: visible.length === 1 ? String(visible[0].id) : "",
-    })}>+</button>}
+    {mobile && shortcuts}
     {createSlot && days && <AppointmentCreate key={`${createSlot.date}:${createSlot.time || "new"}:${createSlot.staffId || ""}`} agenda={days.find((day) => day.date === createSlot.date) || days[0]} csrfToken={csrfToken} initial={createSlot} onClose={closeCreate} onCreated={(message, nextDate) => {
       setCreateSlot(null);
       setNotice(message);

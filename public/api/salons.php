@@ -69,12 +69,7 @@ try {
     // Gift-card sales are not yet available; never return unrelated services.
     if ($category === 'cadeau') bookili_json_response(200, ['salons' => [], 'hasMore' => false]);
 
-    $sql = "SELECT s.id, s.name, s.city, s.wilaya_code, s.address,
-                   (SELECT photo.id FROM salon_photos photo
-                    WHERE photo.salon_id = s.id AND photo.status = 'approved'
-                    ORDER BY photo.position, photo.id LIMIT 1) AS presentation_photo_id,
-                   MIN(v.price_dzd) AS from_price
-            FROM salons s
+    $sql = " FROM salons s
             INNER JOIN professional_profiles p ON p.id = s.professional_profile_id
             INNER JOIN accounts a ON a.id = p.account_id
             INNER JOIN services v ON v.salon_id = s.id AND v.is_active = 1
@@ -114,12 +109,43 @@ try {
         $params += ['salon_query' => $pattern, 'city_query' => $pattern, 'service_query' => $pattern];
     }
     $order = $sort === 'prix' ? 'from_price ASC, s.name, s.id' : 's.name, s.id';
-    $sql .= ' GROUP BY s.id, s.name, s.city, s.wilaya_code, s.address
-              ORDER BY ' . $order . ' LIMIT 21 OFFSET ' . (($page - 1) * 20);
-    $statement = $pdo->prepare($sql);
+    $statement = $pdo->prepare(
+        "SELECT s.id, s.name, s.city, s.wilaya_code, s.address,
+                (SELECT photo.id FROM salon_photos photo
+                 WHERE photo.salon_id = s.id AND photo.status = 'approved'
+                 ORDER BY photo.position, photo.id LIMIT 1) AS presentation_photo_id,
+                MIN(v.price_dzd) AS from_price
+         $sql GROUP BY s.id, s.name, s.city, s.wilaya_code, s.address
+         ORDER BY $order LIMIT 21 OFFSET " . (($page - 1) * 20)
+    );
     $statement->execute($params);
     $salons = $statement->fetchAll();
-    bookili_json_response(200, ['salons' => array_slice($salons, 0, 20), 'hasMore' => count($salons) > 20]);
+    $hasMore = count($salons) > 20;
+    if ($hasMore) array_pop($salons);
+    if ($salons) {
+        // With the same team and hours, the shortest matching service fits every possible start.
+        $ids = implode(',', array_map('intval', array_column($salons, 'id')));
+        $statement = $pdo->prepare(
+            "SELECT s.id, v.id AS serviceId, v.name AS serviceName, v.duration_minutes, v.price_dzd
+             $sql AND s.id IN ($ids) ORDER BY v.duration_minutes, v.price_dzd, v.id"
+        );
+        $statement->execute($params);
+        $services = [];
+        $durations = [];
+        foreach ($statement as $row) {
+            $id = $row['id'];
+            if (isset($services[$id])) continue;
+            $durations[$id] = (int) $row['duration_minutes'];
+            $services[$id] = ['serviceId' => $row['serviceId'], 'serviceName' => $row['serviceName'], 'price' => $row['price_dzd']];
+        }
+        $next = bookili_next_slots($pdo, $durations, bookili_now()->setTime(0, 0));
+        foreach ($salons as &$salon) {
+            $id = $salon['id'];
+            $salon['nextSlot'] = isset($next[$id]) ? $next[$id] + $services[$id] : null;
+        }
+        unset($salon);
+    }
+    bookili_json_response(200, ['salons' => $salons, 'hasMore' => $hasMore]);
 } catch (Throwable $error) {
     bookili_database_error($error);
 }

@@ -33,6 +33,7 @@ export default function ProfessionalSpace() {
   const [tab, setTab] = useState("agenda");
   const [view, setView] = useState(workspaceViews.agenda[0][0]);
   const [agendaDate, setAgendaDate] = useState(algerianDate);
+  const [createSlot, setCreateSlot] = useState(null);
   const [agendaFilters, setAgendaFilters] = useState(null);
   const [agendaPreferences, setAgendaPreferences] = useState({
     view: "day", scale: 30, fullDay: false, hiddenStaff: [], mobileStaff: null,
@@ -42,6 +43,7 @@ export default function ProfessionalSpace() {
   const [cashBusy, setCashBusy] = useState(false);
   const [cashAppointment, setCashAppointment] = useState(null);
   const [cashSaleId, setCashSaleId] = useState(null);
+  const [directSale, setDirectSale] = useState(false);
   const [error, setError] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
 
@@ -74,8 +76,10 @@ export default function ProfessionalSpace() {
 
   function openTab(value) {
     if (value !== tab) {
+      setCreateSlot(null);
       setCashSaleId(null);
       setCashAppointment(null);
+      setDirectSale(false);
       setTab(value);
       setView(workspaceViews[value][0][0]);
     }
@@ -83,11 +87,19 @@ export default function ProfessionalSpace() {
   }
 
   function openCheckout(appointment, saleId) {
+    setDirectSale(!appointment && !saleId);
     setCashAppointment(appointment);
     setCashSaleId(saleId);
     setTab("caisse");
     setView("cash");
     setMobileMenu(false);
+  }
+
+  function bookClient(client) {
+    const date = agendaDate >= algerianDate() && agendaDate <= algerianDate(60) ? agendaDate : algerianDate();
+    openTab("agenda");
+    setAgendaDate(date);
+    setCreateSlot({ date, client });
   }
 
   return (
@@ -122,7 +134,7 @@ export default function ProfessionalSpace() {
           </>}
           {view === "cash" ? <div ref={setCashMenu} /> : <nav aria-label={`Rubriques ${workspaceTabs.find(([value]) => value === tab)?.[1] ?? "Statistiques"}`}>
             {workspaceViews[tab].map(([value, label]) => (
-              <button key={value} type="button" aria-current={view === value ? "page" : undefined} onClick={() => { setView(value); setMobileMenu(false); }}>{label}</button>
+              <button key={value} type="button" aria-current={view === value ? "page" : undefined} onClick={() => { setCreateSlot(null); setView(value); setMobileMenu(false); }}>{label}</button>
             ))}
             {tab === "admin" && <button className="pro-mobile-clients" type="button" onClick={() => openTab("clients")}>Fichier clients</button>}
           </nav>}
@@ -137,16 +149,17 @@ export default function ProfessionalSpace() {
           {configuration && <>
             <h1 className={view === "planning" ? "visually-hidden" : undefined}>{workspaceViews[tab].find(([value]) => value === view)[1]}</h1>
             {view === "planning" && <ProfessionalAgenda csrfToken={session.csrfToken} date={agendaDate} setDate={setAgendaDate}
+              createSlot={createSlot} setCreateSlot={setCreateSlot}
               preferences={agendaPreferences} onPreferences={(changes) => setAgendaPreferences((current) => ({ ...current, ...changes }))}
-              filtersTarget={agendaFilters} onCheckout={(appointment) => openCheckout(appointment, null)}
+              filtersTarget={agendaFilters} onCheckout={(appointment = null) => openCheckout(appointment, null)}
               onViewSale={(saleId) => openCheckout(null, saleId)} />}
             {view === "closures" && <ClosureSettings csrfToken={session.csrfToken} />}
             {view === "staff-absences" && <StaffAbsences csrfToken={session.csrfToken} />}
-            {view === "cash" && <CashRegister csrfToken={session.csrfToken} appointment={cashAppointment} initialSaleId={cashSaleId}
+            {view === "cash" && <CashRegister csrfToken={session.csrfToken} appointment={cashAppointment} initialSaleId={cashSaleId} directSale={directSale}
               menuTarget={cashMenu} draft={cashDraft} setDraft={setCashDraft} busy={cashBusy} setBusy={setCashBusy}
               onAppointmentHandled={() => setCashAppointment(null)} onReturnToAgenda={() => openTab("agenda")} />}
             {view === "stats" && <CashOverview statistics />}
-            {view === "directory" && <ProfessionalClients csrfToken={session.csrfToken} />}
+            {view === "directory" && <ProfessionalClients csrfToken={session.csrfToken} onBook={bookClient} />}
             {view === "services" && <ServiceSettings csrfToken={session.csrfToken} />}
             {view === "staff" && <StaffSettings csrfToken={session.csrfToken} salonHours={configuration.hours} />}
             {view === "agenda-display" && <AgendaDisplaySettings csrfToken={session.csrfToken} />}

@@ -5,11 +5,86 @@ import { createBookingCalendarEvent } from "./lib/booking-calendar.js";
 import { validAppointmentPrice, validAppointmentServiceDetails, validAppointmentVersion, validServiceDetails } from "./lib/appointment-services.js";
 import { getWilayaName } from "./data/algerian-wilayas.js";
 
+function useFavorites(csrfToken) {
+  const [salons, setSalons] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!csrfToken) return;
+    const controller = new AbortController();
+    apiRequest("client-favorites.php", { signal: controller.signal })
+      .then((result) => { if (!controller.signal.aborted) setSalons(result.salons); })
+      .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); });
+    return () => controller.abort();
+  }, [csrfToken]);
+
+  async function change(salon, favorite) {
+    await apiRequest("client-favorites.php", { csrfToken, body: { salonId: salon.id, favorite } });
+    setSalons((current) => favorite ? [salon, ...current] : current.filter((item) => String(item.id) !== String(salon.id)));
+  }
+  return { salons, error, change };
+}
+
+function FavoriteButton({ favorites, salon }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  if (!favorites.salons) return null;
+  const saved = favorites.salons.some((item) => String(item.id) === String(salon.id));
+  async function toggle() {
+    setSaving(true);
+    setError("");
+    try { await favorites.change(salon, !saved); }
+    catch (cause) { setError(cause.message); }
+    finally { setSaving(false); }
+  }
+  return <div>
+    <button type="button" className="favorite-toggle" aria-pressed={saved} disabled={saving} onClick={toggle}
+      aria-label={`Favori : ${salon.name}`}>
+      <span aria-hidden="true">{saved ? "♥" : "♡"}</span> {saved ? "Retirer des favoris" : "Ajouter aux favoris"}
+    </button>
+    {error && <p className="form-message form-error" role="alert">{error}</p>}
+  </div>;
+}
+
+export function ClientFavorites({ csrfToken }) {
+  const favorites = useFavorites(csrfToken);
+  return <section className="client-card client-favorites" aria-labelledby="favorites-title">
+    <h2 id="favorites-title">Mes établissements favoris</h2>
+    {favorites.error && <p className="form-message form-error" role="alert">{favorites.error}</p>}
+    {!favorites.salons && !favorites.error && <p role="status">Chargement des favoris…</p>}
+    {favorites.salons?.length === 0 && <p>Ajoutez vos établissements préférés depuis <Link className="inline-link" to="/recherche">l’annuaire</Link>.</p>}
+    {favorites.salons?.map((salon) => <div className="service-row" key={salon.id}>
+      <Link className="inline-link" to={`/salons/${salon.id}`}>{salon.name} · {salon.city}</Link>
+      <FavoriteButton favorites={favorites} salon={salon} />
+    </div>)}
+  </section>;
+}
+
+function slotLabel(slot) {
+  if (slot.date === algerianDate()) return `Aujourd’hui à ${slot.time}`;
+  if (slot.date === algerianDate(1)) return `Demain à ${slot.time}`;
+  return appointmentDate(`${slot.date} ${slot.time}:00`);
+}
+
+function slotLink(salon) {
+  const { date, time, serviceId, staffId } = salon.nextSlot;
+  const query = new URLSearchParams({ serviceId, date, time });
+  if (staffId) query.set("staffId", staffId);
+  return `/salons/${salon.id}?${query}`;
+}
+
 export function DirectoryResults({ position }) {
   const { search, hash, key, state } = useLocation();
   const grid = useRef(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const [session, setSession] = useState(null);
+  const [sessionError, setSessionError] = useState("");
+  const favorites = useFavorites(session?.account?.role === "client" ? session.csrfToken : null);
+  const directory = { key, search, hash };
+  function remember(event) {
+    const link = event.currentTarget;
+    position.current = { key, top: window.scrollY, salonId: link.closest("article").dataset.salonId, slot: link.classList.contains("next-slot") };
+  }
   const params = new URLSearchParams(search);
   const currentPage = Number(params.get("page") || 1);
   const city = params.get("ville")?.trim();
@@ -29,7 +104,8 @@ export function DirectoryResults({ position }) {
     if (saved && (saved.key === key || saved.key === state?.directoryKey)) {
       // Attendre les cartes : la page de chargement est trop courte pour restaurer le défilement.
       if (!result && !error) return;
-      const link = grid.current.querySelector(`[data-salon-id="${CSS.escape(saved.salonId)}"]`);
+      const card = grid.current.querySelector(`[data-salon-id="${CSS.escape(saved.salonId)}"]`);
+      const link = (saved.slot && card?.querySelector(".next-slot")) || card?.querySelector(".back-link");
       if (link) {
         link.focus({ preventScroll: true });
         window.scrollTo({ top: saved.top, behavior: "instant" });
@@ -44,11 +120,15 @@ export function DirectoryResults({ position }) {
     apiRequest(`salons.php${search}`, { signal: controller.signal })
       .then((data) => { if (!controller.signal.aborted) setResult(data); })
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); });
+    apiRequest("session.php", { signal: controller.signal })
+      .then((user) => { if (!controller.signal.aborted) setSession(user); })
+      .catch((cause) => { if (!controller.signal.aborted) setSessionError(cause.message); });
     return () => controller.abort();
   }, [search]);
   return (
     <>
       {error && <p className="form-message form-error" role="alert">{error}</p>}
+      {(sessionError || favorites.error) && <p className="form-message form-error" role="alert">Favoris indisponibles : {sessionError || favorites.error}</p>}
       {!result && !error && <p role="status">Recherche des établissements…</p>}
       {result?.salons.length === 0 && (
         <div className="empty-results">
@@ -63,7 +143,7 @@ export function DirectoryResults({ position }) {
       )}
       <div className="salon-grid" ref={grid}>
         {result?.salons.map((salon) => (
-          <article className="client-card" key={salon.id}>
+          <article className="client-card" key={salon.id} data-salon-id={salon.id}>
             {salon.presentation_photo_id && <div className="salon-presentation-image">
               <img
                 src={apiUrl(`salon-photo.php?id=${encodeURIComponent(salon.presentation_photo_id)}`)}
@@ -75,9 +155,16 @@ export function DirectoryResults({ position }) {
             <h2>{salon.name}</h2>
             <p>{salon.address}, {salon.city}</p>
             <p>À partir de {priceLabel(salon.from_price)}</p>
-            <Link className="back-link" to={`/salons/${salon.id}`} data-salon-id={salon.id}
-              state={{ directory: { key, search, hash } }}
-              onClick={() => { position.current = { key, top: window.scrollY, salonId: salon.id }; }}>Voir les prestations</Link>
+            {salon.nextSlot ? <Link className="next-slot" to={slotLink(salon)}
+              state={{ directory }} onClick={remember}>
+              <span>Prochain créneau · {salon.nextSlot.serviceName} · {priceLabel(salon.nextSlot.price)}</span>
+              <strong>{slotLabel(salon.nextSlot)} →</strong>
+            </Link> : salon.nextSlot === null && <p className="field-hint">Aucun créneau pour cette recherche dans les 60 prochains jours.</p>}
+            <Link className="back-link" to={`/salons/${salon.id}`}
+              state={{ directory }} onClick={remember}>Voir les prestations</Link>
+            <FavoriteButton favorites={favorites} salon={salon} />
+            {session?.authenticated === false && <Link className="favorite-toggle" state={{ directory }} onClick={remember}
+              to={`/compte?retour=${encodeURIComponent(`/salons/${salon.id}`)}`}>Se connecter pour ajouter aux favoris</Link>}
           </article>
         ))}
       </div>
@@ -108,6 +195,7 @@ export function SalonPage() {
     && requestedServices.every((id) => /^[1-9][0-9]*$/.test(id));
   const [result, setResult] = useState(null);
   const [session, setSession] = useState(null);
+  const favorites = useFavorites(session?.account?.role === "client" ? session.csrfToken : null);
   const [error, setError] = useState("");
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -140,6 +228,8 @@ export function SalonPage() {
             <h1>{result.salon.name}</h1>
             <p>{result.salon.address}</p>
             <a href={`tel:${result.salon.phone_number}`}>{result.salon.phone_number}</a>
+            {favorites.error && <p className="form-message form-error" role="alert">Favoris indisponibles : {favorites.error}</p>}
+            <FavoriteButton favorites={favorites} salon={result.salon} />
             {result.photos.length > 0 && <div className="public-salon-gallery" aria-label="Photos de l’établissement">
               {result.photos.map((photo, index) => <img
                 key={photo.id}
@@ -249,6 +339,8 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
   const [serviceIds, setServiceIds] = useState(initialSelection.serviceIds);
   const [staffId, setStaffId] = useState(initialSelection.staffId);
   const [staffMembers, setStaffMembers] = useState([]);
+  const [staffBySlot, setStaffBySlot] = useState({});
+  const [nextSlot, setNextSlot] = useState(null);
   const [date, setDate] = useState(initialSelection.date);
   const [time, setTime] = useState("");
   const [slots, setSlots] = useState([]);
@@ -274,7 +366,8 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
     price_dzd: selectedServices.reduce((total, service) => total + Number(service.price_dzd), 0),
   } : null;
   const serviceKey = serviceIds.join(",");
-  const selectedStaff = staffMembers.find((member) => String(member.id) === staffId);
+  const assignedId = staffId || String(staffBySlot[time] ?? "");
+  const selectedStaff = staffMembers.find((member) => String(member.id) === assignedId && !member.is_absent);
   const client = session?.authenticated && session.account?.role === "client";
   const canConfirm = client && selected && slots.includes(time) && (!staffMembers.length || selectedStaff)
     && !loading && !saving && !slotError && (!appointmentId || (initialSelection.appointmentVersion && !stale));
@@ -288,13 +381,15 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
   if (serviceKey) returnParams.set(appointmentId || serviceIds.length > 1 ? "serviceIds" : "serviceId", serviceKey);
   if (date) returnParams.set("date", date);
   if (time) returnParams.set("time", time);
-  if (staffId) returnParams.set("staffId", staffId);
+  if (assignedId) returnParams.set("staffId", assignedId);
   const returnTo = `/salons/${salonId}?${returnParams}`;
 
   useEffect(() => {
     const controller = new AbortController();
     setTime("");
     setSlots([]);
+    setStaffBySlot({});
+    setNextSlot(null);
     setSlotError("");
     if (!serviceKey || !date) {
       setLoading(false);
@@ -302,20 +397,25 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
       return;
     }
     setLoading(true);
-    const query = new URLSearchParams({ salonId, date });
+    const query = new URLSearchParams({ salonId, date, suggestNext: "1" });
     query.set(appointmentId || serviceIds.length > 1 ? "serviceIds" : "serviceId", serviceKey);
     if (staffId) query.set("staffId", staffId);
+    else query.set("anyStaff", "1");
     if (appointmentId) query.set("appointmentId", appointmentId);
     apiRequest(`availability.php?${query}`, { signal: controller.signal })
       .then((result) => {
+        if (controller.signal.aborted) return;
         const activeStaff = result.staff || [];
         setStaffMembers(activeStaff);
-        if (staffId && !activeStaff.some((member) => String(member.id) === staffId && !member.is_absent)) {
-          setStaffId("");
-          setTimeRestoreNotice("Ce collaborateur n’est plus disponible pour cette date. Vérifiez le collaborateur et choisissez un créneau.");
+        const requestedStaff = activeStaff.find((member) => String(member.id) === staffId);
+        setNextSlot(result.nextSlot);
+        if (staffId && (!requestedStaff || requestedStaff.is_absent)) {
+          if (!requestedStaff) setStaffId("");
+          setTimeRestoreNotice("Ce collaborateur n’est plus disponible pour cette date. Choisissez une autre date ou un autre collaborateur.");
           timeToRestore.current = "";
           return;
         }
+        setStaffBySlot(result.staffBySlot || {});
         setSlots(result.slots);
         const requestedTime = timeToRestore.current;
         timeToRestore.current = "";
@@ -355,7 +455,7 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
           action: appointmentId ? "reschedule" : "book", salonId, date, time,
           ...(appointmentId || serviceIds.length > 1 ? { serviceIds: serviceIds.map(Number) } : { serviceId: serviceIds[0] }),
           expectedPrice: Number(selected.price_dzd), expectedDuration: Number(selected.duration_minutes),
-          ...(staffId ? { staffId: Number(staffId) } : {}),
+          ...(assignedId ? { staffId: Number(assignedId) } : {}),
           ...(appointmentId ? { appointmentId, expectedVersion: initialSelection.appointmentVersion } : {}),
         },
       });
@@ -439,16 +539,26 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
           <input required type="date" min={algerianDate()} max={algerianDate(60)} value={date} onChange={(event) => { timeToRestore.current = ""; setDate(event.target.value); setTime(""); setTimeRestoreNotice(""); }} disabled={saving} />
         </label>
         {staffMembers.length > 0 && <label>Collaborateur
-          <select required value={staffId} onChange={(event) => { timeToRestore.current = ""; setStaffId(event.target.value); setTime(""); setTimeRestoreNotice(""); }} disabled={saving}>
-            <option value="">Choisir un collaborateur</option>
-            {staffMembers.map((member) => <option key={member.id} value={member.id} disabled={member.is_absent}>{member.name}{member.is_absent ? " — Absent" : ""}</option>)}
+          <select value={staffId} onChange={(event) => { timeToRestore.current = ""; setStaffId(event.target.value); setTime(""); setTimeRestoreNotice(""); }} disabled={saving}>
+            <option value="">Premier collaborateur disponible</option>
+            {staffMembers.map((member) => <option key={member.id} value={member.id}>{member.name}{member.is_absent ? " — Absent ce jour" : ""}</option>)}
           </select>
         </label>}
-        {!staffId && staffMembers.length > 0 && <p className="field-hint">Les créneaux seront affichés après le choix du collaborateur.</p>}
         {loading && <p role="status">Recherche des créneaux…</p>}
         {slotError && <p className="form-message form-error" role="alert">{slotError}</p>}
         {timeRestoreNotice && <p className="field-hint" role="status">{timeRestoreNotice}</p>}
-        {!loading && serviceKey && date && !slotError && (!staffMembers.length || staffId) && slots.length === 0 && <p>Aucun créneau disponible ce jour. Choisissez une autre date.</p>}
+        {!loading && serviceKey && date && !slotError && slots.length === 0 && <div>
+          <p>Aucun créneau disponible ce jour. {nextSlot ? "Voici la prochaine disponibilité :" : "Choisissez une autre date."}</p>
+          {nextSlot && <button type="button" className="next-slot" disabled={saving} onClick={() => {
+            timeToRestore.current = nextSlot.time;
+            setStaffId(String(nextSlot.staffId ?? ""));
+            setDate(nextSlot.date);
+            setTimeRestoreNotice("");
+          }}>
+            <strong>{slotLabel(nextSlot)} →</strong>
+            {nextSlot.staffId && <span>Avec {staffMembers.find((member) => String(member.id) === String(nextSlot.staffId))?.name}</span>}
+          </button>}
+        </div>}
         {slots.length > 0 && <fieldset className="booking-time-picker" disabled={saving || loading}>
           <legend>Horaire · {slots.length} créneaux disponibles</legend>
           <div className="booking-time-options">
@@ -488,6 +598,7 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
           {client ? <button className="auth-submit" disabled={!canConfirm} type="submit">{saving ? "Enregistrement…" : appointmentId ? "Confirmer la modification" : "Confirmer le rendez-vous"}</button> : (
             <>
               <Link className="auth-submit inline-link booking-primary-link" to={`/compte?retour=${encodeURIComponent(returnTo)}`} state={{ directory: state?.directory }}>Connexion ou inscription pour continuer</Link>
+              {!session?.authenticated && <p className="field-hint">Connectez-vous aussi pour ajouter cet établissement à vos favoris.</p>}
               {time && <p className="field-hint">Vos choix seront conservés si le créneau est toujours disponible.</p>}
             </>
           )}

@@ -10,7 +10,7 @@ function Feedback({ notice }) {
   return <p className={`form-message form-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>;
 }
 
-export default function ProfessionalClients({ csrfToken }) {
+export default function ProfessionalClients({ csrfToken, onBook }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -105,12 +105,12 @@ export default function ProfessionalClients({ csrfToken }) {
         <h3 tabIndex={-1} ref={profileHeading}>Fiche client</h3>
         <button className="admin-nav-link" type="button" onClick={closeProfile}>Retour à la liste</button>
       </div>
-      <ClientProfile key={selectedId} clientId={selectedId} csrfToken={csrfToken} />
+      <ClientProfile key={selectedId} clientId={selectedId} csrfToken={csrfToken} onBook={onBook} />
     </section>}
   </section>;
 }
 
-export function ClientProfile({ clientId, csrfToken }) {
+export function ClientProfile({ clientId, csrfToken, onBook }) {
   const [historyPage, setHistoryPage] = useState(1);
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
@@ -134,6 +134,7 @@ export function ClientProfile({ clientId, csrfToken }) {
       key={detail.client.id}
       csrfToken={csrfToken}
       detail={detail}
+      onBook={onBook}
       historyPage={historyPage}
       historyLoading={!loaded && !error}
       historyError={error}
@@ -143,7 +144,7 @@ export function ClientProfile({ clientId, csrfToken }) {
   </>;
 }
 
-function ClientDetail({ csrfToken, detail, historyPage, historyLoading, historyError, onHistoryPage, onRetry }) {
+function ClientDetail({ csrfToken, detail, onBook, historyPage, historyLoading, historyError, onHistoryPage, onRetry }) {
   const { client, appointments, hasMoreHistory } = detail;
   const [draft, setDraft] = useState(null);
   const [savedNote, setSavedNote] = useState(null);
@@ -180,6 +181,10 @@ function ClientDetail({ csrfToken, detail, historyPage, historyLoading, historyE
         <h3>{client.first_name} {client.last_name}</h3>
       </div>
       <div className="client-profile-actions">
+        {onBook && <button className="admin-nav-link" type="button" disabled={saving} onClick={() => {
+          if (draft !== null && !window.confirm("Quitter la fiche sans enregistrer les modifications de la note privée ?")) return;
+          onBook(client);
+        }}>Prendre rendez-vous</button>}
         <a className="admin-nav-link" href={`tel:${client.phone_number}`}>Appeler</a>
         <a className="admin-nav-link" href={`mailto:${client.email}`}>Envoyer un e-mail</a>
       </div>

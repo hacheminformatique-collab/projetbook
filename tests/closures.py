@@ -44,6 +44,13 @@ def main():
     expect(professional.request(endpoint, {"action": "add", "date": day, "reason": "Congé privé"}), 200)
     expect(professional.request(endpoint, {"action": "add", "date": day}), 409)
     assert not expect(guest.request(availability), 200)["slots"]
+    assert expect(guest.request(availability + "&suggestNext=1&anyStaff=1"), 200)["nextSlot"] == {
+        "date": next_day, "time": "09:00", "staffId": None,
+    }
+    last_day = (today + datetime.timedelta(days=60)).isoformat()
+    expect(professional.request(endpoint, {"action": "add", "date": last_day}), 200)
+    assert expect(guest.request(availability.replace(day, last_day) + "&suggestNext=1"), 200)["nextSlot"] is None
+    expect(professional.request(endpoint, {"action": "remove", "date": last_day}), 200)
     expect(client.request("appointments.php", booking), 409)
     assert expect(other.request(endpoint), 200)["closures"] == []
     expect(other.request(endpoint, {"action": "remove", "date": day}), 404)

@@ -111,8 +111,8 @@ BOOKILI_TEST_URL=http://localhost:8765 BOOKILI_TEST_SETUP_TOKEN=cle_de_test pyth
 ```
 
 Le test `tests/bookings.py` couvre l'inscription et la validation pro, la
-publication, la recherche des salons et des villes, les disponibilités et les
-pauses horaires, les droits d'accès, les
+publication, la recherche des salons et des villes, les favoris par compte,
+les créneaux de l’équipe et les pauses horaires, les droits d'accès, les
 modifications, les annulations et deux réservations concurrentes. Utiliser
 une **nouvelle base jetable**, une clé de configuration valide et plusieurs
 workers PHP pour exercer la concurrence réelle :
@@ -252,7 +252,8 @@ migrations à importer dans phpMyAdmin est :
 `database/migrations/030_stock_suppliers.sql`, puis
 `database/migrations/031_stock_orders.sql`, puis
 `database/migrations/032_stock_batches.sql`, puis
-`database/migrations/033_appointment_no_show.sql`. Les nouvelles installations
+`database/migrations/033_appointment_no_show.sql`, puis
+`database/migrations/034_client_favorites.sql`. Les nouvelles installations
 utilisent directement `database/schema.sql`.
 
 Après avoir téléversé `dist/`, exécuter le contrôle structurel avec le même
@@ -459,6 +460,16 @@ si leur nom ne contient pas le mot recherché. Les résultats
 sont triés par nom par défaut ; le tri par prix croissant utilise ce tarif
 sur l’ensemble des résultats, avant pagination. Les nouveaux
 filtres conservent la catégorie sélectionnée et repartent à la première page.
+Chaque carte propose le premier créneau disponible pour une prestation qui
+correspond aux filtres. À horaires identiques, la prestation la plus courte
+permet de trouver le premier départ possible ; son nom et son tarif sont
+affichés séparément du prix « À partir de ». Le lien prépare la réservation
+et revérifie le créneau, sans la confirmer.
+Un client connecté peut ajouter ou retirer un établissement depuis l’annuaire
+ou sa fiche. **Mon compte → Mes établissements favoris** retrouve les favoris
+sur tous ses appareils. Les établissements masqués ou suspendus n’y apparaissent
+pas ; ils redeviennent visibles s’ils sont de nouveau publiés et actifs.
+
 Depuis une fiche salon, **Retour à l’annuaire** rétablit les filtres, le tri
 et la page. Tant que l’application reste ouverte, le retour replace aussi
 le focus et le défilement sur le dernier résultat consulté s’il est toujours
@@ -492,8 +503,16 @@ pendant la lecture, la décision est refusée et la file est actualisée.
 
 Sur la fiche d'un salon, le client peut choisir jusqu’à six prestations ; leur
 durée et leur tarif sont cumulés pour déterminer les créneaux disponibles,
-proposés sous forme de boutons radio accessibles et faciles à toucher. Si le
-client doit se connecter avant de confirmer, un récapitulatif lui permet de
+proposés sous forme de boutons radio accessibles et faciles à toucher.
+**Premier collaborateur disponible** réunit par défaut les horaires de l’équipe.
+À horaire égal, le premier collaborateur disponible dans l’ordre alphabétique est
+proposé. Son nom apparaît avant confirmation et le choix est revérifié après
+connexion. Le client peut aussi choisir une personne précise. Si la journée
+est complète, la prochaine disponibilité est proposée jusqu’à J+60, pour les
+mêmes prestations et, le cas échéant, le même collaborateur. Choisir la
+suggestion ne confirme pas le rendez-vous.
+
+Si le client doit se connecter avant de confirmer, un récapitulatif lui permet de
 vérifier les choix retrouvés ou de les modifier. Si le créneau a disparu, il
 doit en sélectionner un autre. Le total et le paiement sur place sont indiqués
 avant confirmation. Après confirmation, le client peut ouvrir ses rendez-vous
@@ -542,15 +561,19 @@ caisse ne sont pas déplaçables. La validation serveur reste obligatoire et
 revérifie les durées, tarifs et disponibilités actuels avant enregistrement.
 Dans **Réglages → Affichage agenda**, le professionnel peut choisir d’afficher
 ou masquer l’horaire, le nom du client, les prestations et la note privée dans
-les blocs, puis activer ou masquer le bouton +. Ces préférences sont propres au
-salon ; la fiche rendez-vous conserve le détail complet. Masquer le bouton +
+les blocs, puis activer ou masquer les raccourcis de création. Ces préférences sont propres au
+salon ; la fiche rendez-vous conserve le détail complet. Masquer ces raccourcis
 n’empêche pas de créer un rendez-vous en cliquant sur un créneau disponible.
 Sur ordinateur, la grille commence directement sous la barre de commandes.
 Le calendrier et les filtres d’équipe restent à gauche, et le menu **Options**
-regroupe l’affichage de 0 h à 24 h et l’aide au clavier. Le bouton de création
-se trouve dans la barre sur ordinateur et reste flottant sur mobile.
+regroupe l’affichage de 0 h à 24 h et l’aide au clavier. Les actions rapides
+sont dans la barre sur ordinateur et au-dessus de la navigation sur téléphone :
+**+ Rendez-vous**, **Nouveau client + RDV** (fiche créée à la confirmation)
+et **Encaisser** (nouveau ticket ou reprise du panier). Un salon non publié
+peut toujours créer ses propres rendez-vous depuis son agenda.
 L’onglet **Clients** permet de rechercher par nom, téléphone ou e-mail, puis
 d’ouvrir la fiche d’un client ayant un rendez-vous confirmé dans le salon.
+**Prendre rendez-vous** ouvre l’agenda avec ce client déjà sélectionné.
 La fiche affiche ses coordonnées, ses statistiques de rendez-vous, les ventes
 liées aux rendez-vous et l’historique paginé, avec les notes privées déjà
 laissées sur chaque rendez-vous. Une note privée permanente peut aussi être
@@ -782,5 +805,6 @@ base ayant déjà reçu la première version du schéma MySQL, appliquez
 `database/migrations/030_stock_suppliers.sql` et
 `database/migrations/031_stock_orders.sql` et
 `database/migrations/032_stock_batches.sql` et
-`database/migrations/033_appointment_no_show.sql`, dans cet ordre,
+`database/migrations/033_appointment_no_show.sql` et
+`database/migrations/034_client_favorites.sql`, dans cet ordre,
 uniquement si ces migrations ne sont pas déjà appliquées.

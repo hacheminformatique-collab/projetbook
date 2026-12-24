@@ -144,15 +144,6 @@ function bookili_save_appointment_services(PDO $pdo, int $appointmentId, array $
     }
 }
 
-function bookili_salon_staff(PDO $pdo, int $salonId): array
-{
-    $statement = $pdo->prepare(
-        'SELECT id, name FROM staff_members WHERE salon_id = :salon_id AND is_active = 1 ORDER BY name, id'
-    );
-    $statement->execute(['salon_id' => $salonId]);
-    return $statement->fetchAll();
-}
-
 function bookili_schedule_pause(array $row, string $opensAt, string $closesAt): array|false
 {
     $start = $row['pause_starts_at'] ?? '';
@@ -166,76 +157,135 @@ function bookili_schedule_pause(array $row, string $opensAt, string $closesAt): 
     return ['pause_starts_at' => $start, 'pause_ends_at' => $end];
 }
 
-function bookili_slots(PDO $pdo, int $salonId, array $service, DateTimeImmutable $day, int $excludeId = 0, int $staffId = 0): array
+function bookili_schedules(PDO $pdo, array $salonIds, DateTimeImmutable $from, DateTimeImmutable $until, int $excludeId = 0): array
 {
-    if ($staffId > 0) {
-        $statement = $pdo->prepare('SELECT 1 FROM staff_members WHERE id = :id AND salon_id = :salon_id AND is_active = 1');
-        $statement->execute(['id' => $staffId, 'salon_id' => $salonId]);
-        if (!$statement->fetchColumn()) bookili_json_response(422, ['error' => 'Ce collaborateur n’est plus disponible.']);
+    $schedules = array_fill_keys($salonIds, ['staff' => []]);
+    $ids = implode(',', array_fill(0, count($salonIds), '?'));
+    $first = $from->format('Y-m-d');
+    $last = $until->format('Y-m-d');
+    $statement = $pdo->prepare("SELECT * FROM salon_hours WHERE salon_id IN ($ids)");
+    $statement->execute($salonIds);
+    foreach ($statement as $row) {
+        $schedules[$row['salon_id']]['hours'][$row['weekday']] = $row;
     }
-    $statement = $pdo->prepare('SELECT 1 FROM salon_closures WHERE salon_id = :id AND closure_date = :day');
-    $statement->execute(['id' => $salonId, 'day' => $day->format('Y-m-d')]);
-    if ($statement->fetchColumn()) return [];
-
-    $statement = $pdo->prepare('SELECT opens_at, closes_at, pause_starts_at, pause_ends_at FROM salon_hours WHERE salon_id = :id AND weekday = :weekday');
-    $statement->execute(['id' => $salonId, 'weekday' => (int) $day->format('N')]);
-    $hours = $statement->fetch();
-    if (!$hours) return [];
-    $pauses = [];
-    if ($hours['pause_starts_at'] !== null) $pauses[] = [$hours['pause_starts_at'], $hours['pause_ends_at']];
-    if ($staffId > 0) {
-        $statement = $pdo->prepare('SELECT opens_at, closes_at, pause_starts_at, pause_ends_at FROM staff_hours WHERE staff_id = :staff_id AND weekday = :weekday');
-        $statement->execute(['staff_id' => $staffId, 'weekday' => (int) $day->format('N')]);
-        $staffHours = $statement->fetch();
-        if (!$staffHours) return [];
-        $hours['opens_at'] = max($hours['opens_at'], $staffHours['opens_at']);
-        $hours['closes_at'] = min($hours['closes_at'], $staffHours['closes_at']);
-        if ($hours['opens_at'] >= $hours['closes_at']) return [];
-        if ($staffHours['pause_starts_at'] !== null) $pauses[] = [$staffHours['pause_starts_at'], $staffHours['pause_ends_at']];
-        $statement = $pdo->prepare(
-            'SELECT 1 FROM staff_absences
-             WHERE staff_id = :staff_id AND start_date <= :absence_end_day AND end_date >= :absence_start_day'
-        );
-        $statement->execute([
-            'staff_id' => $staffId, 'absence_end_day' => $day->format('Y-m-d'),
-            'absence_start_day' => $day->format('Y-m-d'),
-        ]);
-        if ($statement->fetchColumn()) return [];
-    }
-
     $statement = $pdo->prepare(
-        "SELECT starts_at, ends_at FROM appointments
-         WHERE salon_id = :id AND status = 'confirmed' AND id <> :excluded"
-         . ($staffId > 0 ? ' AND (staff_id = :staff_id OR staff_id IS NULL)' : '') . "
-         AND starts_at < :day_end AND ends_at > :day_start"
+        "SELECT salon_id, closure_date FROM salon_closures WHERE salon_id IN ($ids) AND closure_date BETWEEN ? AND ?"
     );
-    $params = [
-        'id' => $salonId, 'excluded' => $excludeId,
-        'day_start' => $day->format('Y-m-d 00:00:00'),
-        'day_end' => $day->modify('+1 day')->format('Y-m-d 00:00:00'),
-    ];
-    if ($staffId > 0) $params['staff_id'] = $staffId;
-    $statement->execute($params);
-    $busy = $statement->fetchAll();
-    $start = new DateTimeImmutable($day->format('Y-m-d') . ' ' . $hours['opens_at'], new DateTimeZone('Africa/Algiers'));
-    $close = new DateTimeImmutable($day->format('Y-m-d') . ' ' . $hours['closes_at'], new DateTimeZone('Africa/Algiers'));
+    $statement->execute([...$salonIds, $first, $last]);
+    foreach ($statement as $row) {
+        $schedules[$row['salon_id']]['closed'][$row['closure_date']] = true;
+    }
+    $statement = $pdo->prepare(
+        "SELECT m.salon_id, m.id, m.name, h.weekday, h.opens_at, h.closes_at, h.pause_starts_at, h.pause_ends_at
+         FROM staff_members m LEFT JOIN staff_hours h ON h.staff_id = m.id
+         WHERE m.salon_id IN ($ids) AND m.is_active = 1 ORDER BY m.name, m.id"
+    );
+    $statement->execute($salonIds);
+    foreach ($statement as $row) {
+        $schedules[$row['salon_id']]['staff'][$row['id']] = ['id' => (int) $row['id'], 'name' => $row['name']];
+        if ($row['weekday'] !== null) $schedules[$row['salon_id']]['staffHours'][$row['id']][$row['weekday']] = $row;
+    }
+    $statement = $pdo->prepare(
+        "SELECT m.salon_id, a.staff_id, a.start_date, a.end_date FROM staff_absences a
+         INNER JOIN staff_members m ON m.id = a.staff_id
+         WHERE m.salon_id IN ($ids) AND m.is_active = 1 AND a.start_date <= ? AND a.end_date >= ?"
+    );
+    $statement->execute([...$salonIds, $last, $first]);
+    foreach ($statement as $row) {
+        $schedules[$row['salon_id']]['absences'][$row['staff_id']][] = [$row['start_date'], $row['end_date']];
+    }
+    $statement = $pdo->prepare(
+        "SELECT salon_id, staff_id, starts_at, ends_at FROM appointments
+         WHERE salon_id IN ($ids) AND status = 'confirmed' AND id <> ? AND starts_at < ? AND ends_at > ?"
+    );
+    $statement->execute([...$salonIds, $excludeId, $until->modify('+1 day')->format('Y-m-d'), $first]);
+    foreach ($statement as $row) {
+        $date = max($first, substr($row['starts_at'], 0, 10));
+        $end = min($last, substr($row['ends_at'], 0, 10));
+        while ($date <= $end) {
+            $schedules[$row['salon_id']]['busy'][$date][] = $row;
+            if ($date === $end) break;
+            $date = $from->modify($date)->modify('+1 day')->format('Y-m-d');
+        }
+    }
+    return $schedules;
+}
+
+function bookili_staff_absent(array $schedule, int $staffId, string $date): bool
+{
+    foreach ($schedule['absences'][$staffId] ?? [] as [$first, $last]) {
+        if ($date >= $first && $date <= $last) return true;
+    }
+    return false;
+}
+
+// Each start time maps to a concrete collaborator, or null for a salon without a team.
+function bookili_day_slots(array $schedule, DateTimeImmutable $day, int $duration, int $staffId, bool $firstOnly = false): array
+{
+    if ($staffId && !isset($schedule['staff'][$staffId])) {
+        bookili_json_response(422, ['error' => 'Ce collaborateur n’est plus disponible.']);
+    }
+    $date = $day->format('Y-m-d');
+    $weekday = $day->format('N');
+    $hours = $schedule['hours'][$weekday] ?? null;
+    if (!$hours || isset($schedule['closed'][$date])) return [];
+    $members = $staffId ? [$staffId] : (array_keys($schedule['staff']) ?: [0]);
     $now = bookili_now();
     $slots = [];
-    for (; $start < $close; $start = $start->modify('+15 minutes')) {
-        $end = $start->modify('+' . (int) $service['duration_minutes'] . ' minutes');
-        if ($start <= $now || $end > $close) continue;
-        foreach ($pauses as [$pauseStart, $pauseEnd]) {
-            if ($start->format('H:i:s') < $pauseEnd && $end->format('H:i:s') > $pauseStart) continue 2;
-        }
-        foreach ($busy as $appointment) {
-            if ($start->format('Y-m-d H:i:s') < $appointment['ends_at']
-                && $end->format('Y-m-d H:i:s') > $appointment['starts_at']) {
-                continue 2;
+    foreach ($members as $id) {
+        $memberHours = $id ? ($schedule['staffHours'][$id][$weekday] ?? null) : $hours;
+        if (!$memberHours || bookili_staff_absent($schedule, $id, $date)) continue;
+        $start = $day->modify(max($hours['opens_at'], $memberHours['opens_at']));
+        $close = $day->modify(min($hours['closes_at'], $memberHours['closes_at']));
+        $busy = [];
+        foreach ($id ? [$hours, $memberHours] : [$hours] as $row) {
+            if ($row['pause_starts_at'] !== null) {
+                $busy[] = ["$date {$row['pause_starts_at']}", "$date {$row['pause_ends_at']}"];
             }
         }
-        $slots[] = $start->format('H:i');
+        foreach ($schedule['busy'][$date] ?? [] as $row) {
+            if (!$id || $row['staff_id'] === null || (int) $row['staff_id'] === $id) {
+                $busy[] = [$row['starts_at'], $row['ends_at']];
+            }
+        }
+        for (; $start < $close; $start = $start->modify('+15 minutes')) {
+            if ($start <= $now) continue;
+            $end = $start->modify("+$duration minutes");
+            if ($end > $close) break;
+            $from = $start->format('Y-m-d H:i:s');
+            $to = $end->format('Y-m-d H:i:s');
+            foreach ($busy as [$busyFrom, $busyTo]) {
+                if ($from < $busyTo && $to > $busyFrom) continue 2;
+            }
+            $slots[$start->format('H:i')] ??= $id ?: null;
+            if ($firstOnly) break;
+        }
     }
+    ksort($slots);
     return $slots;
+}
+
+function bookili_next_slots(PDO $pdo, array $durations, DateTimeImmutable $from, int $staffId = 0, int $excludeId = 0): array
+{
+    $limit = bookili_now()->setTime(0, 0)->modify('+60 days');
+    $found = [];
+    // Load a week at a time only for salons still missing a match.
+    while ($durations && $from <= $limit) {
+        $until = min($limit, $from->modify('+6 days'));
+        $schedules = bookili_schedules($pdo, array_keys($durations), $from, $until, $excludeId);
+        foreach ($durations as $id => $duration) {
+            for ($day = $from; $day <= $until; $day = $day->modify('+1 day')) {
+                $slots = bookili_day_slots($schedules[$id], $day, $duration, $staffId, true);
+                if (!$slots) continue;
+                $time = array_key_first($slots);
+                $found[$id] = ['date' => $day->format('Y-m-d'), 'time' => $time, 'staffId' => $slots[$time]];
+                unset($durations[$id]);
+                break;
+            }
+        }
+        $from = $until->modify('+1 day');
+    }
+    return $found;
 }
 
 function bookili_appointment_services(PDO $pdo, int $appointmentId): array
