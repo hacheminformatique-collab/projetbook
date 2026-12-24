@@ -97,19 +97,26 @@ def main():
     assert len(agenda["appointments"]) == 2 and agenda["hours"]["opens_at"] == "09:00:00"
     expected_display = {
         "showTime": True, "showClient": True, "showServices": True,
-        "showNote": True, "showAddButton": True,
+        "showNote": True, "showAddButton": True, "showColors": True,
+        "fieldOrder": ["showTime", "showClient", "showServices", "showNote"],
     }
     assert agenda["displaySettings"] == expected_display and agenda["services"]
     settings_path = "professional-agenda-settings.php"
     expect(guest.request(settings_path), 401)
     expect(client.request(settings_path), 403)
     assert expect(professional.request(settings_path), 200)["settings"] == expected_display
-    custom_display = {**expected_display, "showNote": False, "showAddButton": False}
+    custom_display = {**expected_display, "showNote": False, "showAddButton": False, "showColors": False,
+                      "fieldOrder": ["showClient", "showNote", "showTime", "showServices"]}
     expect(professional.request(settings_path, {"settings": custom_display}, csrf=False), 403)
     expect(professional.request(settings_path, {"settings": {**custom_display, "showTime": "yes"}}), 422)
+    for invalid in (None, "showTime", ["showClient"], ["showTime"] * 4, [*expected_display["fieldOrder"][:3], "showColors"]):
+        expect(professional.request(settings_path, {"settings": {**custom_display, "fieldOrder": invalid}}), 422)
     saved_display = expect(professional.request(settings_path, {"settings": custom_display}), 200)
     assert saved_display["settings"] == custom_display
+    legacy = {key: value for key, value in custom_display.items() if key not in ("fieldOrder", "showColors")}
+    expect(professional.request(settings_path, {"settings": legacy}), 200)
     assert expect(professional.request(agenda_path), 200)["displaySettings"] == custom_display
+    assert expect(other_pro.request(settings_path), 200)["settings"] == expected_display
     expect(professional.request(settings_path, {"settings": expected_display}), 200)
     expect(guest.request(f"professional-agenda.php?clients=Client"), 401)
     expect(client.request(f"professional-agenda.php?clients=Client"), 403)
@@ -398,6 +405,18 @@ def main():
     frozen_booking = next(item for item in expect(client.request("appointments.php"), 200)["appointments"] if int(item["id"]) == booked_id)
     assert frozen_booking["services"] == expected_details
     expect(client.request("appointments.php", {"action": "cancel", "appointmentId": booked_id, "expectedVersion": 1}), 200)
+    journal = "professional-cancellations.php"
+    expect(guest.request(journal), 401)
+    expect(client.request(journal), 403)
+    expect(professional.request(journal + "?page=0"), 422)
+    expect(professional.request(journal + "?by=unknown"), 422)
+    assert not expect(other_pro.request(journal), 200)["appointments"]
+    assert not expect(professional.request(journal + "?by=salon"), 200)["appointments"]
+    cancelled, = expect(professional.request(journal + "?by=client&q=Coupe"), 200)["appointments"]
+    assert cancelled["id"] == booked_id and cancelled["client"]["id"] == found[0]["id"]
+    assert cancelled["booking_source"] == "online" and cancelled["cancelled_by"] == "client"
+    assert cancelled["services"] == expected_details and cancelled["created_at"] <= cancelled["cancelled_at"]
+    assert not expect(professional.request(f"professional-agenda.php?date={booking_day}"), 200)["appointments"]
     print("Professional agenda integration checks passed.")
 
 

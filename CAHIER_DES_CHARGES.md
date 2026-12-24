@@ -24,8 +24,8 @@ maquettes mobiles dans ce lot.
 | 29–32 · Stocks | Seuils, catégories, fournisseurs, commandes et réceptions, mouvements, comptages individuels et en masse. | Distinguer valorisation d’achat et de vente ; ajouter une vue consolidée des inventaires et de leurs écarts. |
 | 33–35 · Clients | Création avec ou sans RDV, recherche, notes, historique, fusion réversible par salon, corbeille avec recherche et restauration, RDV depuis la fiche et accès direct sur mobile. | Séparer les fiches fusionnées avant suppression. Aucun RDV annulé ni compte supprimé. |
 | 36–40 · Avis | Invitation, quatre notes, commentaire facultatif, alerte des avis nouveaux ou modifiés, modération, refus motivé, réponse, moyennes publiques et statistiques par prestation et collaborateur. | Après 7 jours sans décision, publier les notes seules ; réserver tout texte au super-admin jusqu’à sa décision. |
-| 41–46 · Analyse clients | Dépenses et fréquence individuelles sur les visites avec vente. | Classements par période, distinction prestation/revente, nouveaux clients par origine et répartition géographique. |
-| 47–49 · Agenda | Catalogue, collaborateurs, compétences, horaires, ordre et couleurs de l’équipe et des prestations, duplication, tarifs en masse avec aperçu et historique, visibilité et aperçu du RDV, bouton d’ajout. | Réordonner les informations dans les blocs de RDV. |
+| 41–46 · Analyse clients | Top 100 par dépenses globales, prestations, produits ou jours de visite ; nouveaux clients par origine ; intervalles entre visites par catégorie de prestation et de clientèle ; répartition par wilaya. | Les ventes sans RDV ne sont pas attribuées à un client. L’ajout de produits lors de l’encaissement d’un RDV reste à intégrer. |
+| 47–49 · Agenda | Catalogue, collaborateurs, compétences, horaires, ordre et couleurs de l’équipe et des prestations, duplication, tarifs en masse avec aperçu et historique, bouton d’ajout. Ordre, visibilité et couleurs des informations du RDV avec aperçu. | Les informations masquées restent accessibles dans la fiche du RDV. |
 | 50–51 · Catalogue | Gestion des produits et des prestations. | Contenus de marque uniquement après accord des partenaires ; ne pas importer les médias des références. |
 | 52–56 · Paramètres caisse | Cartes en salon et modes de règlement prédéfinis. | Remises en DA ou %, fidélité, forfaits, cures et modes personnalisés. L’achat en ligne reste en attente. |
 | 57–60 · Établissement | Coordonnées, visibilité, message, descriptif, galerie modérée et couverture. | Lien CGV, recadrage et téléchargement ; localisation sur carte à cadrer. |
@@ -33,10 +33,10 @@ maquettes mobiles dans ce lot.
 | 62–64 · Horaires | Horaires hebdomadaires, pauses, fermetures et affichage de la journée complète. | Horaires exceptionnels partiels, plage d’affichage personnalisée et activation des réservations indépendante de la publication. |
 | 65–68 · Réservation | Fenêtre commune de 60 jours, premier collaborateur disponible, suggestion du prochain créneau libre et liste d’attente activable par salon. | Paramétrer délais, annulation, fréquence par prestation et jours fériés en Algérie. |
 | 69–71 · Accès | Compte professionnel et équipe de planning distincts. | Comptes employés, permissions et révocation des sessions ; intégrations Google/Meta séparées. |
-| 72 · RDV annulés | Annulation et historique client. | Journal des RDV annulés sur 30 jours et reprise avec nouveau contrôle des disponibilités. Le journal des ventes annulées ne le remplace pas. |
-| 73–78 · RDV | Non-présentations et taux de retour, filtre par équipe, statistiques accessibles sur PC et mobile. Origine en ligne/en salon enregistrée pour les nouveaux RDV. | Ventiler les statistiques par origine (anciens RDV : inconnue), nouveaux clients, tranches horaires et détail des absences par prestation et collaborateur. |
+| 72 · RDV annulés | Journal des 30 derniers jours, recherche, auteur, origine et reprise après vérification des disponibilités. | Créer un nouveau RDV sur confirmation, sans réactiver ni supprimer l’original. |
+| 73–78 · RDV | Non-présentations et taux de retour, filtre par équipe, statistiques accessibles sur PC et mobile. Origine du premier RDV dans les statistiques clients. | Ventiler l’ensemble des RDV par origine et tranche horaire, détailler les absences par prestation et collaborateur. |
 | 79–81 · Occupation | Disponibilités et horaires connus. | Grille jour/heure et taux par prestation et collaborateur ; définir le temps disponible hors pauses, fermetures et absences. |
-| 82 · Fiches | Coordonnées, notes privées, dépenses et fréquence. Champs privés du salon (texte, date, oui/non), visibilité et saisie obligatoire configurables. | Les champs du salon ne changent pas les données d’identité obligatoires du compte client. |
+| 82 · Fiches | Coordonnées, notes privées, dépenses et fréquence. Champs privés du salon (texte, date, oui/non), visibilité et saisie obligatoire configurables. Catégorie de clientèle et wilaya de résidence facultatives. | Les champs du salon ne changent pas les données d’identité obligatoires du compte client. |
 | 83–84 · Accueil | Recherche centrée « Salon ou prestation » puis « Ville en Algérie », couverture pleine hauteur, en-tête transparent puis clair, FAQ en dessous. | Conserver le rose BOOKILI et les raccourcis métiers sous la recherche plutôt que dupliquer le menu. Pas de bouton « Offrir » actif. |
 | 85–87 · Annuaire | Cartes avec ou sans image, prochain créneau, favoris, commune, wilaya, catégorie, note minimale, tri par note, nombre d’avis, prix, disponibilité ou nom. Retour aux filtres, page, position et focus du salon. | Les deux ou quatre formulaires des captures 86–87 ne sont pas reproduits sur la version locale. Vérifier sur l’hébergement qu’une seule barre reste affichée après plusieurs recherches identiques. |
 
@@ -54,8 +54,8 @@ règles de calcul pour BOOKILI.
 
 1. Comparaison des références reçues : synthèse ci-dessus ; fidélité sur appareils réels à confirmer.
 2. Ergonomie : navigation, panier, recherche, progression, nouvelle réservation depuis l’historique, disponibilités, favoris et raccourcis de l’agenda intégrés. Restent les alertes métier (stock faible, impayés, notifications).
-3. Agenda et fichier clients : création sans RDV, réservation depuis la fiche, fusion et suppression réversibles, champs privés, compétences, ordre, couleurs, duplication, tarifs en masse avec historique, liste d’attente et avis modérés intégrés. Restent notamment l’analyse clients, l’ordre des informations dans les blocs et la reprise des RDV annulés.
-4. Caisse : ventes mixtes liées aux RDV, échéances, remises, fidélité, forfaits et justificatifs adaptés à l’Algérie.
+3. Agenda et fichier clients : fonctions intégrées, y compris l’analyse clients, l’ordre des informations dans les blocs et la reprise des RDV annulés. Recette sur appareils réels à confirmer.
+4. Caisse : commencer par l’ajout de produits lors de l’encaissement d’un RDV sans modifier ses prestations. Puis remises, paiements partiels, échéances, impayés, fidélité, forfaits et justificatifs adaptés à l’Algérie.
 5. Statistiques et réglages : indicateurs du PDF, occupation et paramètres de réservation.
 6. Administration : accès employés, notifications, consultation des paiements et factures côté professionnel, règles d’abonnement avant automatisation.
 7. Recette, optimisation et mise en production : voir la liste de contrôle en fin de document.
@@ -227,6 +227,25 @@ L’annuaire utilise la même moyenne que la fiche du salon. Les seuils de
 4,5, 4 et 3,5 incluent la note affichée. **Toutes les notes** conserve aussi
 les établissements sans avis publié. Les cinq tris s’appliquent à toute la
 recherche avant pagination, sans migration supplémentaire après la 038.
+
+La migration `039_agenda_client_statistics.sql` s’applique une seule fois
+après la 038. **Agenda → RDV annulés** affiche les annulations datées des
+30 derniers jours. Pour les anciennes, seule la création du message
+d’annulation de la même version du RDV permet de retrouver la date. L’auteur
+reste inconnu. Une annulation non datée reste dans l’historique, hors journal.
+La reprise prépare un nouveau RDV aux conditions actuelles. Elle exige une
+confirmation et ne peut créer qu’un seul remplaçant par annulation.
+
+**Réglages → Affichage agenda** permet de déplacer et masquer les informations
+du bloc et de désactiver les couleurs personnalisées sans les effacer.
+L’aperçu suit les mêmes règles d’affichage que le planning.
+
+**Clients → Statistiques clients** distingue les dépenses à la date de vente,
+le premier RDV confirmé même sans vente et les visites terminées avec vente
+non annulée. La fréquence compte les jours distincts et l’intervalle moyen
+entre deux visites. Les fiches fusionnées comptent une fois et les fiches
+supprimées sont exclues. Les catégories de clientèle et les wilayas de
+résidence sont privées au salon, facultatives et jamais déduites de l’identité.
 
 ## Paiements à garder en attente
 

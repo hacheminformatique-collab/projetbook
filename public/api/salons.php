@@ -72,7 +72,7 @@ try {
     if (!is_string($query) || strlen($query) > 400 || !is_string($city) || strlen($city) > 400
         || !is_string($wilaya) || !is_string($category) || $order === null || $page > 10000
         || !in_array($minRating, ['', '4.5', '4', '3.5'], true)
-        || ($wilaya !== '' && !preg_match('/^(0[1-9]|[1-4][0-9]|5[0-8])$/D', $wilaya))
+        || ($wilaya !== '' && !bookili_valid_wilaya($wilaya))
         || ($category !== '' && !in_array($category, [...BOOKILI_SERVICE_CATEGORIES, 'cadeau'], true))) {
         bookili_json_response(422, ['error' => 'Les filtres de recherche sont invalides.']);
     }

@@ -84,20 +84,7 @@ try {
     $appointments = $statement->fetchAll();
     if (count($appointments) > 1000) bookili_json_response(422, ['error' => 'Trop de rendez-vous à afficher pour cette journée.']);
     if ($appointments) {
-        $ids = array_column($appointments, 'id');
-        $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $serviceStatement = $pdo->prepare(
-            "SELECT appointment_id, service_id, service_name, duration_minutes, price_dzd
-             FROM appointment_services WHERE appointment_id IN ($placeholders) ORDER BY appointment_id, position"
-        );
-        $serviceStatement->execute($ids);
-        $serviceRows = [];
-        foreach ($serviceStatement->fetchAll() as $row) {
-            $serviceRows[$row['appointment_id']][] = [
-                'id' => (int) $row['service_id'], 'name' => $row['service_name'],
-                'duration_minutes' => (int) $row['duration_minutes'], 'price_dzd' => (int) $row['price_dzd'],
-            ];
-        }
+        $serviceRows = bookili_services_by_appointment($pdo, array_column($appointments, 'id'));
         foreach ($appointments as &$appointment) {
             $appointment['services'] = $serviceRows[$appointment['id']] ?? [];
             $appointment['id'] = (int) $appointment['id'];
@@ -137,12 +124,6 @@ try {
     $statement = $pdo->prepare('SELECT id, name, duration_minutes, price_dzd, agenda_color FROM services WHERE salon_id = :salon AND is_active = 1 ORDER BY ' . BOOKILI_SERVICE_ORDER);
     $statement->execute(['salon' => $salon['id']]);
     $services = $statement->fetchAll();
-    $statement = $pdo->prepare(
-        'SELECT agenda_show_time, agenda_show_client, agenda_show_services,
-                agenda_show_note, agenda_show_add_button FROM salons WHERE id = :id'
-    );
-    $statement->execute(['id' => $salon['id']]);
-    $displaySettings = $statement->fetch();
     $waiting = 0;
     if ($salon['waitlist_enabled'] && $day >= bookili_now()->setTime(0, 0)) {
         $statement = $pdo->prepare(
@@ -157,13 +138,7 @@ try {
         'waitlistCount' => $waiting,
         'hours' => $hours ?: null, 'closed' => $closed, 'staff' => $staff,
         'staffAbsences' => $staffAbsences, 'appointments' => $appointments, 'services' => $services,
-        'displaySettings' => [
-            'showTime' => (bool) $displaySettings['agenda_show_time'],
-            'showClient' => (bool) $displaySettings['agenda_show_client'],
-            'showServices' => (bool) $displaySettings['agenda_show_services'],
-            'showNote' => (bool) $displaySettings['agenda_show_note'],
-            'showAddButton' => (bool) $displaySettings['agenda_show_add_button'],
-        ],
+        'displaySettings' => bookili_agenda_settings($salon),
     ]);
 } catch (Throwable $error) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();

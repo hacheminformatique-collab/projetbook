@@ -7,6 +7,7 @@ const BOOKILI_SERVICE_CATEGORIES = ['coiffeur', 'barbier', 'manucure', 'institut
 const BOOKILI_STAFF_ORDER = 'm.display_order IS NULL, m.display_order, m.is_active DESC, m.name, m.id';
 const BOOKILI_SERVICE_ORDER = 'display_order IS NULL, display_order, is_active DESC, name, id';
 const BOOKILI_SERVICE_SETTINGS_ORDER = 'display_order IS NULL, display_order, id';
+const BOOKILI_AGENDA_FIELDS = ['showTime', 'showClient', 'showServices', 'showNote'];
 
 function bookili_now(): DateTimeImmutable
 {
@@ -49,6 +50,30 @@ function bookili_own_salon(PDO $pdo, int $accountId, bool $lock = false): array
         throw new RuntimeException('Approved professional salon is missing.');
     }
     return $salon;
+}
+
+function bookili_valid_agenda_order(mixed $order): bool
+{
+    if (!is_array($order) || !array_is_list($order) || count($order) !== count(BOOKILI_AGENDA_FIELDS)) return false;
+    foreach (BOOKILI_AGENDA_FIELDS as $field) {
+        if (!in_array($field, $order, true)) return false;
+    }
+    return true;
+}
+
+function bookili_agenda_settings(array $salon): array
+{
+    $order = explode(',', $salon['agenda_field_order']);
+    if (!bookili_valid_agenda_order($order)) throw new RuntimeException('Invalid stored agenda field order.');
+    return [
+        'showTime' => (bool) $salon['agenda_show_time'],
+        'showClient' => (bool) $salon['agenda_show_client'],
+        'showServices' => (bool) $salon['agenda_show_services'],
+        'showNote' => (bool) $salon['agenda_show_note'],
+        'showAddButton' => (bool) $salon['agenda_show_add_button'],
+        'showColors' => (bool) $salon['agenda_show_colors'],
+        'fieldOrder' => $order,
+    ];
 }
 
 function bookili_agenda_color(mixed $value): ?string
@@ -144,6 +169,12 @@ function bookili_report_period(): array
         bookili_json_response(422, ['error' => 'Sélectionnez une période passée ou en cours de 366 jours maximum.']);
     }
     return [$from, $to, $page];
+}
+
+function bookili_cancellation_window(): array
+{
+    $now = bookili_now();
+    return [$now->modify('-30 days')->format('Y-m-d H:i:s'), $now->format('Y-m-d H:i:s')];
 }
 
 function bookili_service(PDO $pdo, int $salonId, int $serviceId): array
@@ -386,6 +417,25 @@ function bookili_next_slots(PDO $pdo, array $selections, DateTimeImmutable $from
         $from = $until->modify('+1 day');
     }
     return $found;
+}
+
+function bookili_services_by_appointment(PDO $pdo, array $ids): array
+{
+    if (!$ids) return [];
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $statement = $pdo->prepare(
+        "SELECT appointment_id, service_id, service_name, duration_minutes, price_dzd FROM appointment_services
+         WHERE appointment_id IN ($placeholders) ORDER BY appointment_id, position"
+    );
+    $statement->execute($ids);
+    $services = [];
+    foreach ($statement as $row) {
+        $services[$row['appointment_id']][] = [
+            'id' => (int) $row['service_id'], 'name' => $row['service_name'],
+            'duration_minutes' => (int) $row['duration_minutes'], 'price_dzd' => (int) $row['price_dzd'],
+        ];
+    }
+    return $services;
 }
 
 function bookili_appointment_services(PDO $pdo, int $appointmentId): array

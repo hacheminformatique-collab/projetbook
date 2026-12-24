@@ -57,6 +57,17 @@ function bookili_save_client_values(PDO $pdo, int $salonId, int $clientId, mixed
     }
 }
 
+function bookili_client_statistics_fields(array $data): array
+{
+    $type = $data['clientType'] ?? null;
+    $wilaya = $data['wilaya'] ?? null;
+    if (!in_array($type, ['', 'woman', 'man', 'child', 'other'], true)
+        || ($wilaya !== '' && !bookili_valid_wilaya($wilaya))) {
+        bookili_json_response(422, ['error' => 'Vérifiez la catégorie de clientèle et la wilaya de résidence.']);
+    }
+    return ['clientType' => $type === '' ? null : $type, 'wilaya' => $wilaya === '' ? null : $wilaya];
+}
+
 function bookili_new_client_fields(mixed $data): array
 {
     if (!is_array($data)) bookili_json_response(422, ['error' => 'Informations du client invalides.']);
@@ -73,7 +84,7 @@ function bookili_new_client_fields(mixed $data): array
         || $birthDate > bookili_now() || $birthDate->format('Y') < 1000) {
         bookili_json_response(422, ['error' => 'Vérifiez le téléphone et la date de naissance du client.']);
     }
-    return $client;
+    return $client + bookili_client_statistics_fields($data + ['clientType' => '', 'wilaya' => '']);
 }
 
 function bookili_create_client(PDO $pdo, int $salonId, array $client, bool $manual): int
@@ -95,8 +106,8 @@ function bookili_create_client(PDO $pdo, int $salonId, array $client, bool $manu
     $pdo->prepare(
         'INSERT INTO client_marketing_preferences (account_id, consent, updated_at) VALUES (?, 0, ?)'
     )->execute([$id, bookili_now()->format('Y-m-d H:i:s')]);
-    $pdo->prepare('INSERT INTO salon_clients (salon_id, client_id, added_manually) VALUES (?, ?, ?)')
-        ->execute([$salonId, $id, (int) $manual]);
+    $pdo->prepare('INSERT INTO salon_clients (salon_id, client_id, added_manually, client_type, wilaya_code) VALUES (?, ?, ?, ?, ?)')
+        ->execute([$salonId, $id, (int) $manual, $client['clientType'], $client['wilaya']]);
     bookili_save_client_values($pdo, $salonId, $id, $client['customFields']);
     return $id;
 }

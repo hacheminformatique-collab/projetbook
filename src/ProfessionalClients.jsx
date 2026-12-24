@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { algerianDate, apiRequest, appointmentDate, priceLabel } from "./api-client.js";
 import ClientFieldSettings, { CustomFields, FieldLoading, fieldValue, useClientDraft, useClientFields } from "./ClientCustomFields.jsx";
+import { algerianWilayas, getWilayaName } from "./data/algerian-wilayas.js";
 
 const paymentNames = {
   cash: "Espèces", card: "Carte", transfer: "Virement", other: "Autre", gift_card: "Carte cadeau",
@@ -11,7 +12,28 @@ function Feedback({ notice }) {
   return <p className={`form-message form-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>;
 }
 
-export const emptyClient = { firstName: "", lastName: "", email: "", phone: "", dateOfBirth: "" };
+export const emptyClient = { firstName: "", lastName: "", email: "", phone: "", dateOfBirth: "", clientType: "", wilaya: "" };
+export const clientTypes = { woman: "Femme", man: "Homme", child: "Enfant", other: "Autre" };
+
+function StatisticsFields({ value, onChange }) {
+  return <>
+    <p className="field-hint">Facultatif, avec l’accord du client. Ces informations restent privées et servent aux statistiques du salon.</p>
+    <div className="auth-grid client-custom-fields">
+      <label>Catégorie de clientèle
+        <select name="clientType" value={value.clientType} onChange={(event) => onChange({ ...value, clientType: event.target.value })}>
+          <option value="">Non définie</option>
+          {Object.entries(clientTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      <label>Wilaya de résidence
+        <select name="wilaya" value={value.wilaya} onChange={(event) => onChange({ ...value, wilaya: event.target.value })}>
+          <option value="">Non renseignée</option>
+          {algerianWilayas.map(({ code, name }) => <option key={code} value={code}>{code} · {name}</option>)}
+        </select>
+      </label>
+    </div>
+  </>;
+}
 
 export function ClientFields({ value, onChange, config }) {
   const fields = config.fields?.filter((item) => item.active);
@@ -31,6 +53,10 @@ export function ClientFields({ value, onChange, config }) {
       <h4>Champs privés du salon</h4>
       <CustomFields fields={fields} values={value.customFields} onChange={(customFields) => onChange({ ...value, customFields })} />
     </section>}
+    <details className="client-custom-panel">
+      <summary>Catégorie et wilaya (facultatif)</summary>
+      <StatisticsFields value={value} onChange={onChange} />
+    </details>
   </>;
 }
 
@@ -112,7 +138,7 @@ function ClientTools({ mode, csrfToken, clientEditor, onClose, onSaved }) {
 
 const emptySearch = { search: "", query: "", page: 1 };
 
-export default function ProfessionalClients({ csrfToken, clientEditor, onBook, onReviews }) {
+export default function ProfessionalClients({ csrfToken, clientEditor, onBook, onReviews, onStatistics }) {
   const [mode, setMode] = useState("list");
   const deleted = mode === "deleted";
   const directoryFilters = useState(emptySearch);
@@ -225,6 +251,7 @@ export default function ProfessionalClients({ csrfToken, clientEditor, onBook, o
     : selectedId === null && <div className="client-tools-actions">
       <button className="auth-submit" type="button" disabled={restoring} onClick={() => setMode("create")}>+ Nouveau client</button>
       <button className="admin-nav-link" type="button" disabled={restoring} onClick={onReviews}>Mes avis</button>
+      <button className="admin-nav-link" type="button" disabled={restoring} onClick={onStatistics}>Statistiques clients</button>
       <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => setMode("duplicates")}>Doublons possibles</button>
       <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => setMode("fields")}>Champs personnalisés</button>
       <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => showList("deleted")}>Fiches supprimées</button>
@@ -344,9 +371,10 @@ function ClientDetail({ csrfToken, detail, clientEditor, onBook, onSeparated, on
   const note = draft ?? originalNote;
   const updatedAt = useSaved ? savedNote.updatedAt : client.private_note_updated_at;
   const noteBytes = new TextEncoder().encode(note).length;
-  const originalFields = savedFields ?? client.customFields ?? {};
+  const originalFields = savedFields ?? { ...client.customFields, clientType: client.clientType ?? "", wilaya: client.wilaya ?? "" };
   const values = fieldDraft ?? originalFields;
-  const fieldsChanged = fields.some(({ id }) => (values[id] ?? "") !== (originalFields[id] ?? ""));
+  const statisticsChanged = values.wilaya !== originalFields.wilaya || values.clientType !== originalFields.clientType;
+  const fieldsChanged = statisticsChanged || fields.some(({ id }) => (values[id] ?? "") !== (originalFields[id] ?? ""));
   const dirty = fieldsChanged || note !== originalNote;
   useClientDraft(clientEditor, dirty, saving);
 
@@ -371,6 +399,7 @@ function ClientDetail({ csrfToken, detail, clientEditor, onBook, onSeparated, on
     event.preventDefault();
     if (saving || !fieldsChanged) return;
     const customFields = {};
+    const statistics = statisticsChanged ? { clientType: values.clientType, wilaya: values.wilaya } : {};
     for (const { id, required } of fields) {
       if (required || values[id] !== originalFields[id]) customFields[id] = (values[id] ?? "").trim();
     }
@@ -378,9 +407,9 @@ function ClientDetail({ csrfToken, detail, clientEditor, onBook, onSeparated, on
     setFieldNotice(null);
     try {
       const result = await apiRequest("professional-clients.php", {
-        csrfToken, body: { action: "save_fields", clientId: client.id, customFields },
+        csrfToken, body: { action: "save_fields", clientId: client.id, customFields, ...statistics },
       });
-      setSavedFields({ ...originalFields, ...customFields });
+      setSavedFields({ ...originalFields, ...customFields, ...statistics });
       setFieldDraft(null);
       setFieldNotice({ kind: "success", text: result.message });
     } catch (cause) { setFieldNotice({ kind: "error", text: cause.message }); }
@@ -423,6 +452,8 @@ function ClientDetail({ csrfToken, detail, clientEditor, onBook, onSeparated, on
       {actionError && <Feedback notice={{ kind: "error", text: actionError }} />}
       {linkedClients.map((source) => <div key={source.id}>
         <strong>{source.first_name} {source.last_name}</strong> · {source.phone_number} · {source.email}
+        {source.clientType && <p>Catégorie : {clientTypes[source.clientType]}</p>}
+        {source.wilaya && <p>Wilaya de résidence : {getWilayaName(source.wilaya)}</p>}
         {fields.map((field) => source.customFields?.[field.id] && <p key={field.id}>{field.label} : {fieldValue(field, source.customFields[field.id])}</p>)}
         {source.private_note && <p className="client-appointment-note">Note privée : {source.private_note}</p>}
         {onSeparated && <button className="admin-nav-link" type="button" disabled={saving || dirty} onClick={() => changeMembership("unmerge", source)}>Séparer cette fiche</button>}
@@ -434,11 +465,12 @@ function ClientDetail({ csrfToken, detail, clientEditor, onBook, onSeparated, on
       <article><span>Dernière visite avec vente</span><strong>{client.last_paid_visit ? appointmentDate(client.last_paid_visit) : "Aucune"}</strong></article>
       <article><span>Ventes liées aux rendez-vous</span><strong>{priceLabel(client.total_spent_dzd)}</strong></article>
     </div>
-    {fields.length > 0 && <details className="client-custom-panel">
-      <summary>Champs personnalisés · privés{fieldsChanged && " (non enregistrés)"}</summary>
+    <details className="client-custom-panel">
+      <summary>{fields.length ? "Champs personnalisés, catégorie et wilaya" : "Catégorie et wilaya"} · privés{fieldsChanged && " (non enregistrés)"}</summary>
       <form className="auth-form" onSubmit={saveFields}>
         <fieldset className="form-fieldset" disabled={saving}>
-          <CustomFields fields={fields} values={values} onChange={(next) => { setFieldDraft(next); setFieldNotice(null); }} />
+          {fields.length > 0 && <CustomFields fields={fields} values={values} onChange={(next) => { setFieldDraft(next); setFieldNotice(null); }} />}
+          <StatisticsFields value={values} onChange={(next) => { setFieldDraft(next); setFieldNotice(null); }} />
           <div className="client-directory-actions">
             <button type="submit" className="admin-nav-link" disabled={!fieldsChanged}>Enregistrer les champs</button>
             {fieldsChanged && <button type="button" className="admin-nav-link" onClick={() => { setFieldDraft(null); setFieldNotice(null); }}>Annuler</button>}
@@ -446,7 +478,7 @@ function ClientDetail({ csrfToken, detail, clientEditor, onBook, onSeparated, on
         </fieldset>
         <Feedback notice={fieldNotice} />
       </form>
-    </details>}
+    </details>
     <div className="client-profile-switch" role="group" aria-label="Rubriques de la fiche client">
       {[["history", "Historique"], ["note", "Note privée"], ["info", "Infos"]].map(([value, label]) =>
         <button key={value} type="button" aria-pressed={active === value} onClick={() => setActive(value)}>{label}</button>)}

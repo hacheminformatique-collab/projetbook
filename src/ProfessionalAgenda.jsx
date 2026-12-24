@@ -6,6 +6,7 @@ import { validAppointmentPrice, validAppointmentServiceDetails, validAppointment
 import { ClientFields, ClientProfile, emptyClient } from "./ProfessionalClients.jsx";
 import { useClientDraft, useClientFields } from "./ClientCustomFields.jsx";
 import { ColorMark } from "./AgendaCatalogControls.jsx";
+import { AgendaBlockFields } from "./AgendaDisplaySettings.jsx";
 import { JoinWaitlist } from "./Waitlist.jsx";
 
 function StaffOptions({ members }) {
@@ -312,14 +313,16 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
   const activeStaff = agenda.staff.filter((item) => Number(item.is_active));
   const initialStaff = initial?.staffId && activeStaff.some((item) => String(item.id) === String(initial.staffId)) ? String(initial.staffId) : "";
   const initialServices = initial?.serviceIds?.map(String) ?? [];
+  const cancellation = initial?.cancellation;
   const missingService = initialServices.some((id) => !agenda.services.some((item) => String(item.id) === id));
-  const proposalError = missingService ? "La prestation demandée n’est plus disponible. Vérifiez la sélection avec le client."
+  const proposalError = cancellation && !initialServices.length ? "Détail de l’ancien rendez-vous incomplet. Sélectionnez les prestations avec le client."
+    : missingService ? "La prestation demandée n’est plus disponible. Vérifiez la sélection avec le client."
     : initialServices.length && initial.staffId && !initialStaff ? "Le collaborateur proposé n’est plus disponible. Vérifiez les horaires avec le client." : "";
   const [serviceIds, setServiceIds] = useState(missingService ? [] : initialServices);
   const [staffId, setStaffId] = useState(initialStaff);
   const [staffOptions, setStaffOptions] = useState([]);
   const [date, setDate] = useState(initial?.date || agenda.date);
-  const [time, setTime] = useState(proposalError ? "" : initial?.time || "");
+  const [time, setTime] = useState(proposalError || (cancellation && activeStaff.length && !initialStaff) ? "" : initial?.time || "");
   const [slots, setSlots] = useState([]);
   const [waitlistAvailable, setWaitlistAvailable] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -386,8 +389,11 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
         setSlots(result.slots);
         setWaitlistAvailable(result.waitlistAvailable === true);
         setStaffOptions(result.staff || []);
-        if (staffId && !result.staff?.some((member) => String(member.id) === staffId && !member.is_absent && member.is_qualified !== false)) setStaffId("");
-        if (proposedTime.current && !result.slots.includes(proposedTime.current)) {
+        const unavailable = staffId && !result.staff?.some((member) => String(member.id) === staffId && !member.is_absent && member.is_qualified !== false);
+        if (unavailable) setStaffId("");
+        if (unavailable && cancellation) {
+          setError("Ce collaborateur n’est pas disponible pour cette sélection. Choisissez un autre collaborateur ou une autre date.");
+        } else if (proposedTime.current && !result.slots.includes(proposedTime.current)) {
           setError("Le créneau proposé n’est plus disponible. Vérifiez les horaires avec le client.");
         }
         proposedTime.current = null;
@@ -396,7 +402,7 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); })
       .finally(() => { if (!controller.signal.aborted) setLoadingSlots(false); });
     return () => controller.abort();
-  }, [serviceIds.length, availabilityKey, staffId, date, agenda.salonId, activeStaff.length, revision]);
+  }, [serviceIds.length, availabilityKey, staffId, date, agenda.salonId, activeStaff.length, revision, cancellation]);
 
   async function submit(event) {
     event.preventDefault();
@@ -411,6 +417,7 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
         csrfToken,
         body: {
           action: "book",
+          ...(cancellation ? { rebookFrom: cancellation.id } : {}),
           ...(client ? { clientId: Number(client.id) } : { newClient: clientForm }),
           serviceIds: serviceIds.map(Number), ...(staffId ? { staffId: Number(staffId) } : {}),
           date, time, expectedPrice: total.price, expectedDuration: total.duration,
@@ -433,6 +440,12 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
         <h2 id="agenda-create-title">Nouveau rendez-vous</h2>
         <button ref={closeRef} type="button" className="admin-nav-link" disabled={busy} onClick={() => { if (clientEditor.canLeave()) onClose(); }}>Fermer</button>
       </header>
+      {cancellation && <div className="booking-summary">
+        <strong>Reprise du rendez-vous annulé du {appointmentDate(cancellation.starts_at)}</strong>
+        <p>{cancellation.service_name} · {cancellation.duration} min · {priceLabel(cancellation.price_dzd)}</p>
+        <p>{!cancellation.future && "Choisissez un nouveau créneau. "}Vérifiez les tarifs et horaires actuels. L’ancien rendez-vous restera annulé.</p>
+        {cancellation.merged && <p>Fiches fusionnées : la confirmation sera envoyée à la fiche principale ci-dessous.</p>}
+      </div>}
       {error && <p className="form-message form-error" role="alert">{error}</p>}
       {!client && !newClient && <>
         <label className="agenda-client-search">Rechercher un client par nom, téléphone ou e-mail
@@ -462,7 +475,7 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
       </section>}
       {client && <div className="agenda-client-selected">
         <strong>{client.first_name} {client.last_name}</strong><span>{client.phone_number}{client.email && ` · ${client.email}`}</span>
-        <button type="button" className="admin-nav-link" disabled={busy} onClick={() => setClient(null)}>Changer de client</button>
+        {!cancellation && <button type="button" className="admin-nav-link" disabled={busy} onClick={() => setClient(null)}>Changer de client</button>}
       </div>}
       {(client || newClient) && <>
         <fieldset className="agenda-service-picker" disabled={busy}><legend>Choisir une ou plusieurs prestations</legend>
@@ -770,12 +783,13 @@ export default function ProfessionalAgenda({ csrfToken, clientEditor, date, setD
             {bookings.map((item) => {
               const [from, to] = bounds(item, day.date);
               const draggable = startsInFuture(item, now) && !item.cash_sale_id;
-              const color = item.service_color ?? member.agenda_color;
+              const color = displaySettings.showColors === false ? null : item.service_color ?? member.agenda_color;
+              const time = `${item.starts_at.slice(11, 16)}–${item.ends_at.slice(11, 16)}`;
+              const client = `${item.first_name} ${item.last_name}`;
               const label = [
-                `${item.starts_at.slice(11, 16)}–${item.ends_at.slice(11, 16)}`,
-                `${item.first_name} ${item.last_name}`,
-                item.service_name,
-              ].join(" · ");
+                displaySettings.showTime && time, displaySettings.showClient && client,
+                displaySettings.showServices && item.service_name,
+              ].filter(Boolean).join(" · ") || "Rendez-vous";
               return <button type="button" key={item.id} className={`agenda-booking${!mobile && item.cash_sale_id ? " agenda-booking-paid" : ""}${color ? " agenda-booking-colored" : ""}`}
                 title={`${label}${item.cash_sale_id ? " · Encaissé" : ""}`} draggable={draggable}
                 style={{ "--agenda-color": color, top: `${(from - start) * unit}px`, height: `${(to - from) * unit}px`, paddingBlock: (to - from) * unit < 17 ? 0 : undefined }}
@@ -786,12 +800,7 @@ export default function ProfessionalAgenda({ csrfToken, clientEditor, date, setD
                 } : undefined}
                 onDragEnd={() => { setDropTarget(""); setDragged(null); }}
                 onClick={() => setSelected({ appointment: item, sourceDate: day.date })}>
-                {displaySettings.showTime && <strong>{item.starts_at.slice(11, 16)}–{item.ends_at.slice(11, 16)}</strong>}
-                {displaySettings.showClient && <span>{item.first_name} {item.last_name}</span>}
-                {displaySettings.showServices && <span>{item.service_name}</span>}
-                {displaySettings.showNote && item.private_note && <small className="agenda-booking-note">{item.private_note}</small>}
-                {!displaySettings.showTime && !displaySettings.showClient && !displaySettings.showServices
-                  && (!displaySettings.showNote || !item.private_note) && <span>Rendez-vous</span>}
+                <AgendaBlockFields settings={displaySettings} time={time} client={client} services={item.service_name} note={item.private_note} />
                 {!mobile && item.cash_sale_id && <small className="agenda-paid-badge">Encaissé</small>}
                 {item.status === "no_show" && <small>Non présenté</small>}
               </button>;

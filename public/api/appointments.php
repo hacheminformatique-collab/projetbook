@@ -53,19 +53,7 @@ try {
         unset($appointment);
         if (!$professional && $appointments) {
             $ids = array_column($appointments, 'id');
-            $placeholders = implode(',', array_fill(0, count($ids), '?'));
-            $serviceStatement = $pdo->prepare(
-                "SELECT appointment_id, service_id, service_name, duration_minutes, price_dzd FROM appointment_services
-                 WHERE appointment_id IN ($placeholders) ORDER BY appointment_id, position"
-            );
-            $serviceStatement->execute($ids);
-            $services = [];
-            foreach ($serviceStatement->fetchAll() as $row) {
-                $services[$row['appointment_id']][] = [
-                    'id' => (int) $row['service_id'], 'name' => $row['service_name'],
-                    'duration_minutes' => (int) $row['duration_minutes'], 'price_dzd' => (int) $row['price_dzd'],
-                ];
-            }
+            $services = bookili_services_by_appointment($pdo, $ids);
             $reviews = $filter === 'past' ? bookili_client_reviews($pdo, (int) $account['id'], $ids) : [];
             foreach ($appointments as &$appointment) {
                 $appointment['services'] = $services[$appointment['id']] ?? [];
@@ -85,6 +73,14 @@ try {
     if ($attendance && !$professional) bookili_json_response(403, ['error' => 'Cette action est réservée au professionnel du salon.']);
     $newClient = null;
     $existingClientId = null;
+    $rebookFrom = null;
+    if (isset($data['rebookFrom'])) {
+        if (!$professional) bookili_json_response(403, ['error' => 'Le journal des annulations est réservé au salon.']);
+        if ($action !== 'book' || isset($data['newClient'])) {
+            bookili_json_response(422, ['error' => 'La reprise nécessite un nouveau rendez-vous avec la fiche existante.']);
+        }
+        $rebookFrom = bookili_id($data['rebookFrom']);
+    }
     $appointmentId = $action !== 'book' ? bookili_id($data['appointmentId'] ?? null) : null;
     if ($action !== 'book' && (!is_int($data['expectedVersion'] ?? null)
         || $data['expectedVersion'] < 1 || $data['expectedVersion'] > 4294967295)) {
@@ -145,6 +141,21 @@ try {
         } else {
             $clientId = bookili_booking_client($pdo, $salonId, $existingClientId);
         }
+        if ($rebookFrom !== null) {
+            $statement = $pdo->prepare(
+                "SELECT b.id FROM appointments b
+                 INNER JOIN salon_clients sc ON sc.salon_id = b.salon_id AND sc.client_id = b.client_id
+                 WHERE b.id = ? AND b.salon_id = ? AND b.status = 'cancelled' AND b.cancelled_at BETWEEN ? AND ?
+                   AND sc.deleted_at IS NULL AND COALESCE(sc.merged_into, sc.client_id) = ?
+                   AND NOT EXISTS (SELECT 1 FROM appointments replacement WHERE replacement.rebooked_from_id = b.id)
+                 FOR UPDATE"
+            );
+            $statement->execute([$rebookFrom, $salonId, ...bookili_cancellation_window(), $clientId]);
+            if (!$statement->fetchColumn()) {
+                $pdo->rollBack();
+                bookili_json_response(409, ['error' => 'Cette annulation est déjà reprise ou n’est plus disponible pour cette fiche. Actualisez le journal.']);
+            }
+        }
     }
 
     if ($action !== 'book') {
@@ -196,8 +207,9 @@ try {
             ? 'Rendez-vous marqué non présenté.' : 'Marquage de non-présentation retiré.']);
     }
     if ($action === 'cancel') {
-        $pdo->prepare("UPDATE appointments SET status = 'cancelled', notification_version = notification_version + 1 WHERE id = :id")
-            ->execute(['id' => $appointmentId]);
+        $pdo->prepare("UPDATE appointments SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?,
+                       notification_version = notification_version + 1 WHERE id = ?")
+            ->execute([bookili_now()->format('Y-m-d H:i:s'), $professional ? 'salon' : 'client', $appointmentId]);
         $pdo->prepare(
             "UPDATE notification_outbox SET status = 'cancelled'
              WHERE appointment_id = :id AND kind IN ('reminder_7d', 'reminder_1d')
@@ -240,9 +252,9 @@ try {
                     'INSERT INTO salon_clients (salon_id, client_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE client_id = client_id'
                 )->execute([$salonId, $clientId]);
             }
-            $sql = 'INSERT INTO appointments (salon_id, client_id, service_id, staff_id, service_name, price_dzd, starts_at, ends_at, booking_source)
-                    VALUES (:salon_id, :client_id, :service_id, :staff_id, :service_name, :price, :starts, :ends, :source)';
-            $params += ['salon_id' => $salonId, 'client_id' => $clientId, 'source' => $professional ? 'salon' : 'online'];
+            $sql = 'INSERT INTO appointments (salon_id, client_id, service_id, staff_id, service_name, price_dzd, starts_at, ends_at, booking_source, rebooked_from_id)
+                    VALUES (:salon_id, :client_id, :service_id, :staff_id, :service_name, :price, :starts, :ends, :source, :rebook_from)';
+            $params += ['salon_id' => $salonId, 'client_id' => $clientId, 'source' => $professional ? 'salon' : 'online', 'rebook_from' => $rebookFrom];
         } else {
             $sql = 'UPDATE appointments SET service_id = :service_id, staff_id = :staff_id, service_name = :service_name, price_dzd = :price,
                     starts_at = :starts, ends_at = :ends, notification_version = notification_version + 1 WHERE id = :id';

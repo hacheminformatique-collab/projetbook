@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import ProfessionalAgenda from "./ProfessionalAgenda.jsx";
+import CancelledAppointments from "./CancelledAppointments.jsx";
 import AgendaCalendar from "./AgendaCalendar.jsx";
 import CashRegister, { CashOverview } from "./CashRegister.jsx";
 import ProfessionalClients from "./ProfessionalClients.jsx";
+import ClientStatistics from "./ClientStatistics.jsx";
 import { ReviewManagement } from "./AppointmentReviews.jsx";
 import ClientFieldSettings from "./ClientCustomFields.jsx";
 import AgendaDisplaySettings from "./AgendaDisplaySettings.jsx";
@@ -24,9 +26,9 @@ const mobileTabs = [
   ["stats", "Statistiques", "↗"], ["admin", "Réglages", "⚙"],
 ];
 const workspaceViews = {
-  agenda: [["planning", "Planning"], ["waitlist", "Liste d’attente"], ["closures", "Fermetures exceptionnelles"], ["staff-absences", "Absences collaborateurs"]],
+  agenda: [["planning", "Planning"], ["waitlist", "Liste d’attente"], ["cancellations", "RDV annulés"], ["closures", "Fermetures exceptionnelles"], ["staff-absences", "Absences collaborateurs"]],
   caisse: [["cash", "Caisse et suivi des ventes"]],
-  clients: [["directory", "Fichier clients"], ["reviews", "Mes avis"]],
+  clients: [["directory", "Fichier clients"], ["reviews", "Mes avis"], ["client-statistics", "Statistiques clients"]],
   stats: [["stats", "Statistiques"]],
   admin: [["services", "Prestations"], ["staff", "Collaborateurs"], ["agenda-display", "Affichage agenda"], ["client-fields", "Champs des fiches clients"], ["salon", "Salon et horaires"], ["waitlist", "Liste d’attente"], ["profile", "Descriptif établissement"], ["photos", "Gestion des photos"]],
 };
@@ -165,7 +167,7 @@ export default function ProfessionalSpace() {
       setAgendaDate(entry.date);
       setCreateSlot({
         client: entry.client, date: entry.date, serviceIds: entry.serviceIds,
-        time: entry.slot.time, staffId: entry.slot.staffId,
+        time: entry.slot.time, staffId: entry.slot.staffId, cancellation: entry.cancellation,
       });
     }
   }
@@ -236,6 +238,7 @@ export default function ProfessionalSpace() {
               onViewSale={(saleId) => openCheckout(null, saleId)} />}
             {view === "waitlist" && <Waitlist csrfToken={session.csrfToken} initialDate={waitlistDate} onBook={returnToAgenda}
               onReturn={() => returnToAgenda()} />}
+            {view === "cancellations" && <CancelledAppointments onBook={returnToAgenda} onReturn={() => returnToAgenda()} />}
             {view === "closures" && <ClosureSettings csrfToken={session.csrfToken} />}
             {view === "staff-absences" && <StaffAbsences csrfToken={session.csrfToken} />}
             {view === "cash" && <CashRegister csrfToken={session.csrfToken} appointment={cashAppointment} initialSaleId={cashSaleId} directSale={directSale}
@@ -243,7 +246,8 @@ export default function ProfessionalSpace() {
               onAppointmentHandled={() => setCashAppointment(null)} onReturnToAgenda={() => openTab("agenda")} />}
             {view === "stats" && <CashOverview statistics />}
             {view === "directory" && <ProfessionalClients csrfToken={session.csrfToken} clientEditor={clientEditor} onBook={bookClient}
-              onReviews={() => openTab("clients", "reviews")} />}
+              onReviews={() => openTab("clients", "reviews")} onStatistics={() => openTab("clients", "client-statistics")} />}
+            {view === "client-statistics" && <ClientStatistics csrfToken={session.csrfToken} clientEditor={clientEditor} onBook={bookClient} />}
             {reviewing && <ReviewManagement csrfToken={session.csrfToken} pendingCount={reviewCount} onAlert={setReviewAlert} />}
             {view === "client-fields" && <ClientFieldSettings csrfToken={session.csrfToken} clientEditor={clientEditor} />}
             {view === "services" && <ServiceSettings csrfToken={session.csrfToken} />}

@@ -23,8 +23,7 @@ try {
         $bookingMessage = $bookingMessage === null ? null : trim($bookingMessage);
         $wilaya = $data['wilaya'] ?? '';
         $isPublic = $data['isPublic'] ?? null;
-        if (!is_string($wilaya) || !preg_match('/^(0[1-9]|[1-4][0-9]|5[0-8])$/D', $wilaya)
-            || !is_bool($isPublic) || !bookili_valid_phone($phone)) {
+        if (!bookili_valid_wilaya($wilaya) || !is_bool($isPublic) || !bookili_valid_phone($phone)) {
             bookili_json_response(422, ['error' => 'Vérifiez la wilaya, le téléphone et la visibilité.']);
         }
         $hours = $data['hours'] ?? null;

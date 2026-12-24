@@ -23,6 +23,9 @@ référence ne sont pas distribués avec le site.
 - Les clients peuvent noter les rendez-vous pris en ligne. Les salons
   modèrent les avis, répondent et consultent les statistiques ; le super-admin
   traite les commentaires restés sans décision pendant sept jours.
+- Le salon peut personnaliser les blocs de l’agenda, reprendre un rendez-vous
+  annulé et consulter les classements, les nouveaux clients, les intervalles
+  entre visites et la répartition par wilaya.
 - Les campagnes disposent de l'aperçu et de la confirmation d'audience, de
   reprises après rechargement, d'une protection contre les créations en double
   et de filtres d'historique par recherche, statut et période.
@@ -34,8 +37,8 @@ référence ne sont pas distribués avec le site.
 
 ### Priorités restantes
 
-1. Poursuivre les lots du cahier des charges, en commençant par les parcours
-   de réservation, d’agenda et de gestion des fiches clients.
+1. Poursuivre la caisse, en commençant par l’ajout de produits au moment
+   d’encaisser un rendez-vous sans changer les prestations réservées.
 2. Faire la recette préproduction sur cPanel : sauvegarde et vérification de
    restauration, migrations manquantes seulement, téléversement de `dist/`,
    contrôle CLI, HTTPS, courriels, tâches cron et parcours de bout en bout.
@@ -192,9 +195,17 @@ traitements concurrents. Il nécessite PDO MySQL, PHP cURL et la configuration
 de test ; il modifie les consentements et campagnes de cette base.
 Le test `tests/professional-clients.py` couvre la création sans rendez-vous,
 la recherche, la fusion réversible des doublons, la corbeille, les champs
-personnalisés, les historiques, les notes privées et l’isolation entre salons.
+privés, les historiques, les notes, l’isolation entre salons et la reprise
+unique d’un rendez-vous annulé.
 `tests/professional-agenda.py` vérifie également les options d’affichage, les
-couleurs, l’ordre des listes et la priorité à disponibilité égale.
+couleurs, l’ordre des listes et des informations du bloc, la priorité à
+disponibilité égale et le journal des annulations.
+Sur une **nouvelle base jetable** préparée par `tests/professional-agenda.py`,
+`BOOKILI_DISPOSABLE_TEST=1 BOOKILI_TEST_URL=http://localhost:8765 php tests/client-statistics.php`
+vérifie les classements, les origines, les intervalles, la répartition par
+wilaya et la limite de reprise à 30 jours. Utiliser PDO MySQL, PHP cURL et
+le même `BOOKILI_CONFIG_PATH` que pour l’API de test. Ce scénario modifie les
+fiches et les rendez-vous et ajoute notamment des ventes mixtes fictives.
 `tests/professional-profile.py` vérifie la soumission et la modération des
 descriptifs d’établissement, la visibilité publique des contenus validés et
 l’isolation entre salons.
@@ -280,21 +291,25 @@ migrations à importer dans phpMyAdmin est :
 `database/migrations/035_salon_clients_and_skills.sql`, puis
 `database/migrations/036_client_fields_and_agenda.sql`, puis
 `database/migrations/037_service_prices_and_waitlist.sql`, puis
-`database/migrations/038_appointment_reviews.sql`. Les nouvelles
+`database/migrations/038_appointment_reviews.sql`, puis
+`database/migrations/039_agenda_client_statistics.sql`. Les nouvelles
 installations utilisent directement `database/schema.sql`.
 
-Après sauvegarde, suspendre les prises de rendez-vous et les modifications
-du catalogue ainsi que le cron `send-notifications.php` pendant la mise à jour.
+Après sauvegarde, suspendre les modifications de l’agenda, du fichier clients
+et du catalogue ainsi que le cron `send-notifications.php` pendant la mise à jour.
 La **035** initialise le fichier de chaque salon à partir de ses rendez-vous
 sans fusion ni restriction des collaborateurs. La **036** ajoute la corbeille,
 les champs privés, l’ordre et les couleurs. La **037** initialise l’historique
 des tarifs sans changer les prix et laisse la liste d’attente désactivée.
-Sur une base à jour jusqu’à la 037, appliquer **uniquement la 038 si elle
-manque**, puis téléverser le contenu actualisé de `dist/` (interface et API
-ensemble). La **038** ajoute les avis, l’origine des nouveaux rendez-vous et
+La **038** ajoute les avis, l’origine des nouveaux rendez-vous et
 les types d’e-mails associés. Les anciens rendez-vous restent d’origine
-inconnue et ne déclenchent pas d’invitation. **Ne pas rejouer les migrations
-036 à 038** : elles ajoutent des colonnes.
+inconnue et ne déclenchent pas d’invitation.
+Sur une base à jour jusqu’à la 038, appliquer **uniquement la 039 si elle
+manque**, puis téléverser le contenu actualisé de `dist/` (interface et API
+ensemble). La **039** conserve les préférences d’affichage, ajoute l’ordre
+et le choix des couleurs, le suivi des annulations et deux champs facultatifs
+du fichier clients. **Ne pas rejouer les migrations 036 à 039** : elles ajoutent
+des colonnes.
 Si le contrôle ci-dessous signale des rattachements manquants, seule la 035
 peut être relancée pour les compléter sans modifier les fiches existantes.
 
@@ -662,11 +677,33 @@ la durée, les horaires et les autres réservations. Un déplacement peut chevau
 créneau, mais pas un autre rendez-vous. Les rendez-vous déjà enregistrés en
 caisse ne sont pas déplaçables. La validation serveur reste obligatoire et
 revérifie les durées, tarifs et disponibilités actuels avant enregistrement.
-Dans **Réglages → Affichage agenda**, le professionnel peut choisir d’afficher
-ou masquer l’horaire, le nom du client, les prestations et la note privée dans
-les blocs, puis activer ou masquer les raccourcis de création. Ces préférences sont propres au
-salon ; la fiche rendez-vous conserve le détail complet. Masquer ces raccourcis
-n’empêche pas de créer un rendez-vous en cliquant sur un créneau disponible.
+
+**Agenda → RDV annulés** liste les annulations des 30 derniers jours, quelle
+que soit la date du rendez-vous. On peut chercher un client, une prestation
+ou un collaborateur et filtrer par auteur (client ou salon). Pour les anciennes
+annulations, la 039 récupère la date de création du message d’annulation
+uniquement si sa version correspond à celle du rendez-vous. Elle n’invente
+pas l’auteur. Sans date fiable, l’annulation reste dans l’historique du client
+mais n’apparaît pas dans le journal.
+
+**Reprendre le RDV** prépare une proposition pour la fiche active du salon
+(la fiche principale en cas de fusion). Restaurer d’abord une fiche supprimée.
+Le salon vérifie les prestations et leurs tarifs actuels avec le client.
+Si le détail manque ou qu’une prestation est indisponible, refaire la sélection.
+Le créneau proposé n’est pas bloqué. La confirmation vérifie à nouveau
+l’horaire, les compétences, le tarif et la durée. Elle crée un seul nouveau
+rendez-vous par annulation, avec sa propre confirmation, sans réactiver
+l’ancien ni modifier son historique.
+
+Dans **Réglages → Affichage agenda**, les flèches permettent de réordonner
+l’horaire, le nom du client, les prestations et la note privée. L’aperçu se
+met à jour avant enregistrement. Chaque information peut être masquée ; si
+aucune ne reste à afficher, le bloc indique « Rendez-vous ». Masquer les
+couleurs des blocs conserve les couleurs configurées pour les prestations
+et l’équipe. Ces préférences sont propres au salon ; la fiche rendez-vous
+conserve le détail complet. Masquer les raccourcis de création n’empêche pas
+de créer un rendez-vous en cliquant sur un créneau disponible.
+
 Sur ordinateur, la grille commence directement sous la barre de commandes.
 Le calendrier et les filtres d’équipe restent à gauche, et le menu **Options**
 regroupe l’affichage de 0 h à 24 h et l’aide au clavier. Les actions rapides
@@ -722,6 +759,34 @@ création par le salon, avec ou sans rendez-vous, et à **Enregistrer les champs
 dans la fiche. Ils ne bloquent ni la note permanente, ni la réservation pour
 une fiche existante, ni la réservation en ligne. Ils ne remplacent pas les
 informations d’identité du compte BOOKILI.
+
+La **catégorie de clientèle** et la **wilaya de résidence** sont deux
+informations facultatives, à saisir avec l’accord du client à la création
+ou dans sa fiche. Elles ne sont ni déduites du nom, du téléphone ou de
+l’adresse du salon, ni partagées avec un autre établissement.
+
+**Clients → Statistiques clients** affiche par défaut l’année en cours jusqu’à
+aujourd’hui, en heure d’Algérie. Choisir un raccourci ou une période de
+366 jours maximum. Les fiches fusionnées comptent comme une seule fiche ;
+les fiches supprimées sont exclues jusqu’à leur restauration.
+
+- **100 meilleurs clients** : dépenses globales, prestations ou produits à
+  la date d’enregistrement de la vente, ou nombre de jours de visite. Seules
+  les ventes non annulées liées à un rendez-vous confirmé sont attribuées.
+  Le total compte chaque ticket une fois ; le détail utilise les quantités et
+  prix de ses lignes. Les tickets anonymes ne sont pas attribués. L’ajout
+  de produits à l’encaissement d’un rendez-vous reste à développer.
+- **Nouveaux clients** : premier rendez-vous confirmé du salon sur tout
+  l’historique, avant filtrage par période et origine. Les annulations et
+  non-présentations sont exclues. Ce rendez-vous ne prouve pas une visite
+  avec vente. L’origine peut être inconnue ; la date de création du compte
+  n’est affichée que pour un premier rendez-vous pris en ligne.
+- **Fréquences globales** : un jour de visite par fiche et par date de
+  rendez-vous terminé avec vente non annulée. Le délai moyen entre visites
+  compte chaque intervalle une fois, globalement et par catégorie actuelle
+  de prestation et de clientèle. Sans intervalle mesurable, le tableau indique « — ».
+- **Par wilaya** : effectifs et parts des clients ayant eu une telle visite
+  sur la période, selon la fiche principale, y compris « Non renseignée ».
 
 **Avis clients.** Dans **Mes rendez-vous → Historique → Donner mon avis**,
 le client peut noter un rendez-vous dès sa fin s’il l’a réservé en ligne
@@ -1005,5 +1070,6 @@ base ayant déjà reçu la première version du schéma MySQL, appliquez
 `database/migrations/035_salon_clients_and_skills.sql` et
 `database/migrations/036_client_fields_and_agenda.sql` et
 `database/migrations/037_service_prices_and_waitlist.sql` et
-`database/migrations/038_appointment_reviews.sql`, dans cet ordre,
+`database/migrations/038_appointment_reviews.sql` et
+`database/migrations/039_agenda_client_statistics.sql`, dans cet ordre,
 uniquement si ces migrations ne sont pas déjà appliquées.

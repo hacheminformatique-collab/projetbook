@@ -27,9 +27,32 @@ export function AgendaColor({ value, onChange, staff = false }) {
   </fieldset>;
 }
 
+export function OrderButtons({ order, index, label, disabled, onChange }) {
+  const movedButton = useRef(null);
+  useEffect(() => {
+    const button = movedButton.current;
+    if (!button) return;
+    const target = button.disabled ? button.parentElement.querySelector("button:enabled") : button;
+    target?.focus();
+    movedButton.current = null;
+  }, [index]);
+
+  function move(event, offset) {
+    const target = index + offset;
+    const next = [...order];
+    [next[index], next[target]] = [next[target], next[index]];
+    movedButton.current = event.currentTarget;
+    onChange(next, `${label} : position ${target + 1} sur ${order.length}.`);
+  }
+
+  return <>
+    <button className="admin-nav-link" type="button" aria-label={`Monter ${label}`} disabled={disabled || index === 0} onClick={(event) => move(event, -1)}>↑</button>
+    <button className="admin-nav-link" type="button" aria-label={`Descendre ${label}`} disabled={disabled || index === order.length - 1} onClick={(event) => move(event, 1)}>↓</button>
+  </>;
+}
+
 export function CatalogOrder({ kind, items, csrfToken, onUpdate }) {
   const dialog = useRef(null);
-  const movedButton = useRef(null);
   const [order, setOrder] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -38,29 +61,12 @@ export function CatalogOrder({ kind, items, csrfToken, onUpdate }) {
   const title = staff ? "Organiser l’équipe" : "Organiser les prestations";
   const stale = error?.status === 409;
 
-  useEffect(() => {
-    const button = movedButton.current;
-    if (!button) return;
-    const target = button.disabled ? button.parentElement.querySelector("button:enabled") : button;
-    target?.focus();
-    movedButton.current = null;
-  }, [order]);
-
   function open() {
     setOrder(items);
     setError(null);
     setAnnouncement("");
     dialog.current.showModal();
     dialog.current.querySelector("h3").focus();
-  }
-
-  function move(event, index, offset) {
-    const target = index + offset;
-    const next = [...order];
-    [next[index], next[target]] = [next[target], next[index]];
-    movedButton.current = event.currentTarget;
-    setOrder(next);
-    setAnnouncement(`${order[index].name} : position ${target + 1} sur ${order.length}.`);
   }
 
   async function save() {
@@ -89,8 +95,8 @@ export function CatalogOrder({ kind, items, csrfToken, onUpdate }) {
       <ol>
         {order.map((item, index) => <li key={item.id}>
           <span><ColorMark color={item.agenda_color} />{item.name}{!Number(item.is_active) && <small>{staff ? " · Inactif" : " · Masquée"}</small>}</span>
-          <button className="admin-nav-link" type="button" aria-label={`Monter ${item.name}`} disabled={saving || stale || index === 0} onClick={(event) => move(event, index, -1)}>↑</button>
-          <button className="admin-nav-link" type="button" aria-label={`Descendre ${item.name}`} disabled={saving || stale || index === order.length - 1} onClick={(event) => move(event, index, 1)}>↓</button>
+          <OrderButtons order={order} index={index} label={item.name} disabled={saving || stale}
+            onChange={(next, message) => { setOrder(next); setAnnouncement(message); }} />
         </li>)}
       </ol>
       <span className="visually-hidden" role="status">{announcement}</span>

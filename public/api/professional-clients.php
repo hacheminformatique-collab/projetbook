@@ -84,8 +84,11 @@ function bookili_change_merge(PDO $pdo, int $salonId, int $primary, int $source,
 function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientId, int $historyPage): never
 {
     $statement = $pdo->prepare(
-        'SELECT c.account_id AS id, c.first_name, c.last_name, c.phone_number, c.date_of_birth, a.email, sc.deleted_at
-         FROM salon_clients sc INNER JOIN client_profiles c ON c.account_id = COALESCE(sc.merged_into, sc.client_id)
+        'SELECT c.account_id AS id, c.first_name, c.last_name, c.phone_number, c.date_of_birth, a.email, main.deleted_at,
+                main.client_type AS clientType, main.wilaya_code AS wilaya
+         FROM salon_clients sc
+         INNER JOIN salon_clients main ON main.salon_id = sc.salon_id AND main.client_id = COALESCE(sc.merged_into, sc.client_id)
+         INNER JOIN client_profiles c ON c.account_id = main.client_id
          INNER JOIN accounts a ON a.id = c.account_id AND a.role = \'client\'
          WHERE sc.client_id = :client AND sc.salon_id = :salon'
     );
@@ -100,7 +103,8 @@ function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientI
     }
     $clientId = (int) $client['id'];
     $statement = $pdo->prepare(
-        "SELECT sc.client_id AS id, c.first_name, c.last_name, c.phone_number, a.email, n.note AS private_note
+        "SELECT sc.client_id AS id, c.first_name, c.last_name, c.phone_number, a.email, n.note AS private_note,
+                sc.client_type AS clientType, sc.wilaya_code AS wilaya
          FROM salon_clients sc INNER JOIN client_profiles c ON c.account_id = sc.client_id
          INNER JOIN accounts a ON a.id = sc.client_id
          LEFT JOIN professional_client_notes n ON n.salon_id = sc.salon_id AND n.client_id = sc.client_id
@@ -242,6 +246,8 @@ try {
         if ($action === 'save_note' && (!is_string($note) || strlen($note) > 4000 || str_contains($note, "\0"))) {
             bookili_json_response(422, ['error' => 'La note client doit contenir au maximum 4 000 octets.']);
         }
+        $statistics = $action === 'save_fields' && (array_key_exists('clientType', $data) || array_key_exists('wilaya', $data))
+            ? bookili_client_statistics_fields($data) : null;
         bookili_rate_limit($pdo, $action === 'save_note' ? 'professional-client-notes' : 'salon-client-' . $action, 120);
         $pdo->beginTransaction();
         bookili_own_salon($pdo, (int) $account['id'], true);
@@ -276,8 +282,12 @@ try {
         }
         if ($action === 'save_fields') {
             bookili_save_client_values($pdo, $salonId, $clientId, $data['customFields'] ?? null);
+            if ($statistics !== null) {
+                $pdo->prepare('UPDATE salon_clients SET client_type = ?, wilaya_code = ? WHERE salon_id = ? AND client_id = ?')
+                    ->execute([$statistics['clientType'], $statistics['wilaya'], $salonId, $clientId]);
+            }
             $pdo->commit();
-            bookili_json_response(200, ['message' => 'Champs personnalisés enregistrés.']);
+            bookili_json_response(200, ['message' => 'Champs privés enregistrés.']);
         }
         $pdo->prepare(
             'INSERT INTO professional_client_notes (salon_id, client_id, note, updated_at)

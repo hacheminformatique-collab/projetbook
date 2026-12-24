@@ -97,6 +97,10 @@ try {
     window.cashRequests = [];
     window.staffSaveBody = null;
     window.agendaPauses = false;
+    window.agendaDisplay = {
+      showTime: true, showClient: true, showServices: true, showNote: true, showAddButton: true, showColors: true,
+      fieldOrder: ["showTime", "showClient", "showServices", "showNote"],
+    };
     window.adminNotificationTest = location.pathname === "/masalledereception/super-admin";
     window.notificationItems = [
       { id: 11, appointmentId: 55, kind: "confirmation", status: "failed", attempts: 5, reason: "delivery", obsolete: false, nextAttempt: null, appointmentStartsAt: "2026-11-20 10:30:00", salonName: "Salon test" },
@@ -420,6 +424,27 @@ try {
           staff: window.staffRows, message: "Horaires enregistrés.",
           services: [{ id: 1, name: "Coupe", is_active: 1 }, { id: 2, name: "Soin", is_active: 0 }],
         };
+      } else if (url.pathname.endsWith("/api/professional-agenda-settings.php")) {
+        if (options?.method === "POST") window.agendaDisplay = JSON.parse(options.body).settings;
+        data = { settings: window.agendaDisplay, message: "Affichage enregistré." };
+      } else if (url.pathname.endsWith("/api/professional-cancellations.php")) {
+        const cancelled = {
+          id: 9, service_id: 1, service_name: "Coupe", staff_id: 1, staff_name: "Sonia",
+          first_name: "Test", last_name: "Client", booking_source: "online", cancelled_by: "client",
+          client: { id: 7, first_name: "Test", last_name: "Client", phone_number: "0550123456" },
+          starts_at: "2026-11-19 11:30:00", ends_at: "2026-11-19 12:00:00", price_dzd: 900,
+          created_at: "2026-11-10 15:30:00", cancelled_at: "2026-11-18 12:00:00",
+          services: [{ id: 1, name: "Coupe", duration_minutes: 30, price_dzd: 900 }],
+        };
+        data = { appointments: [cancelled, { ...cancelled, id: 10, services: [] },
+          { ...cancelled, id: 11, staff_id: null, staff_name: null }], hasMore: false };
+      } else if (url.pathname.endsWith("/api/professional-client-statistics.php")) {
+        const row = { id: 7, first_name: "Test", last_name: "Client" };
+        window.statsQuery = Object.fromEntries(url.searchParams);
+        if (window.statsQuery.view === "new") data = { rows: [{ ...row, starts_at: "2026-11-10 15:30:00", booking_source: "online" }], total: 1 };
+        else if (window.statsQuery.view === "frequency") data = { rows: [{ category: "coiffeur", total: 4.25, woman: 4.25 }] };
+        else if (window.statsQuery.view === "locations") data = { rows: [{ wilaya: "16", clients: 1 }], total: 1 };
+        else data = { rows: window.statsQuery.metric === "products" ? [] : [{ ...row, amount: 1200 }] };
       } else if (url.pathname.endsWith("/api/professional-agenda.php")) {
         const date = url.searchParams.get("date");
         data = {
@@ -449,7 +474,7 @@ try {
             first_name: "Autre", last_name: "Client", service_name: "Coupe encaissée", private_note: "",
           }] : [],
           services: [{ id: 1, name: "Coupe", duration_minutes: 30, price_dzd: 1000 }],
-          displaySettings: { showTime: true, showClient: true, showServices: true, showNote: true, showAddButton: !window.hideAgendaAdd },
+          displaySettings: { ...window.agendaDisplay, showAddButton: window.agendaDisplay.showAddButton && !window.hideAgendaAdd },
         };
       } else if (url.pathname.endsWith("/api/professional-client-fields.php")) {
         if (window.fieldLoadFails) return new Response(JSON.stringify({ error: "Champs indisponibles." }), { status: 503 });
@@ -469,10 +494,12 @@ try {
           if (body.action === "create") {
             const client = body.newClient;
             window.manualClient = { id: 12, first_name: client.firstName, last_name: client.lastName, email: client.email,
+              clientType: client.clientType, wilaya: client.wilaya,
               phone_number: client.phone, date_of_birth: client.dateOfBirth, appointment_count: 0, latest_visit: null, customFields: client.customFields };
             data = { clientId: 12, message: "Fiche créée sans rendez-vous." };
           } else if (body.action === "save_fields" && body.clientId === 12) {
             Object.assign(window.manualClient.customFields, body.customFields);
+            if ("wilaya" in body) window.manualClient.wilaya = body.wilaya;
             data = { message: "Champs enregistrés." };
           } else if (["delete", "restore"].includes(body.action) && body.clientId === 12) {
             window.manualClient.deleted_at = body.action === "delete" ? "2026-11-19 10:30:45" : null;
@@ -888,6 +915,24 @@ try {
   await evaluate("document.querySelector('.agenda-booking').dispatchEvent(new DragEvent('dragend', { bubbles: true }))");
   await evaluate("window.agendaPauses = false; Array.from(document.querySelectorAll('.agenda-toolbar button')).find(b => b.textContent === 'Actualiser').click()");
   await waitFor("document.querySelectorAll('.agenda-slot-pause').length === 0");
+  const clickLabel = (selector, text) => evaluate(`Array.from(document.querySelectorAll('${selector} button')).find(b => b.textContent === ${JSON.stringify(text)}).click()`);
+  await clickLabel(".pro-tabs", "Réglages");
+  await clickLabel(".pro-sidebar nav", "Affichage agenda");
+  await waitFor("!!document.querySelector('.agenda-field-row')");
+  await evaluate("document.querySelector('[aria-label=\"Monter Nom du client\"]').focus()");
+  await key("Enter");
+  await waitFor("document.activeElement.ariaLabel === 'Descendre Nom du client'");
+  assert.equal(await evaluate("document.querySelector('.agenda-booking-preview').firstChild.textContent"), "Nom du client");
+  await setInput(".agenda-field-row:nth-of-type(2) select", "no");
+  await setInput(".agenda-display-options > label select", "no");
+  assert.equal(await evaluate("!!document.querySelector('.agenda-booking-preview strong')"), false);
+  await evaluate("document.querySelector('.agenda-display-settings .auth-submit').click()");
+  await waitFor("document.querySelector('.agenda-display-settings .form-success')?.textContent === 'Affichage enregistré.'");
+  await clickLabel(".pro-tabs", "Agenda");
+  await waitFor("document.querySelector('.agenda-booking')?.firstChild.textContent === 'Test Client'");
+  assert.equal(await evaluate("!!document.querySelector('.agenda-booking strong, .agenda-booking-colored')"), false);
+  assert.equal(await evaluate("document.querySelector('.agenda-booking-paid .agenda-paid-badge').textContent"), "Encaissé");
+  await evaluate("Object.assign(window.agendaDisplay, { showTime: true, showColors: true, fieldOrder: ['showTime', 'showClient', 'showServices', 'showNote'] })");
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await evaluate("Array.from(document.querySelectorAll('.pro-tabs button')).find(b => b.textContent === 'Réglages').click()");
   await evaluate("document.querySelector('.pro-mobile-menu').click()");
@@ -1220,6 +1265,37 @@ try {
   const clientTool = (label) => evaluate(`Array.from(document.querySelectorAll('.client-tools-actions button')).find(b => b.textContent === ${JSON.stringify(label)}).click()`);
   const reviewTab = (label) => evaluate(`Array.from(document.querySelectorAll('.review-management .photo-tabs button')).find(b => b.textContent.startsWith(${JSON.stringify(label)})).click()`);
   const submitReview = () => evaluate("document.querySelector('.review-dialog .auth-submit').click()");
+  await clientTool("Statistiques clients");
+  await waitFor("!!document.querySelector('.client-ranking tbody button')");
+  assert.deepEqual(await evaluate("window.statsQuery"), { view: "ranking", from: "2026-01-01", to: "2026-11-19", metric: "total" });
+  await evaluate("document.querySelector('.client-ranking tbody button').click()");
+  await waitFor("!!document.querySelector('.statistics-profile[open] .client-profile')");
+  await evaluate("document.querySelector('.statistics-profile summary').click()");
+  await setInput(".statistics-profile [name=wilaya]", "16");
+  await waitFor("document.querySelector('.statistics-profile summary').textContent.includes('non enregistrés')");
+  await evaluate("window.confirm = () => false");
+  await key("Escape");
+  assert.equal(await evaluate("document.querySelector('.statistics-profile[open] [name=wilaya]')?.value"), "16");
+  await evaluate("document.querySelector('.statistics-profile').close()");
+  await waitFor("document.querySelector('.statistics-profile[open] [name=wilaya]')?.value === '16'");
+  await evaluate("window.confirm = () => true");
+  await key("Escape");
+  await waitFor("!document.querySelector('.statistics-profile[open]')");
+  const statisticsTab = (label) => clickLabel(".client-statistics .photo-tabs", label);
+  await statisticsTab("Dépense produits");
+  await waitFor("document.querySelector('.client-statistics [role=status]')?.textContent.includes('Aucune vente de produits')");
+  await statisticsTab("Nouveaux clients");
+  await statisticsTab("En ligne");
+  await clickLabel(".client-statistics .booking-toolbar", "Mois");
+  await waitFor("window.statsQuery.source === 'online' && window.statsQuery.from === '2026-11-01' && !!document.querySelector('.client-new')");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await statisticsTab("Fréquences globales");
+  await waitFor("document.querySelector('.client-frequencies')?.textContent.includes('4,25 j')");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await statisticsTab("Par wilaya");
+  await waitFor("document.querySelector('.client-locations')?.textContent.includes('Alger')");
+  await evaluate("document.querySelector('.pro-client-shortcut').click()");
+  await waitFor("!!document.querySelector('.client-directory-row')");
   await clientTool("+ Nouveau client");
   await waitFor("!!document.querySelector('.client-tools input[name=firstName]')");
   await setInput(".client-tools input[name=firstName]", "Brouillon");
@@ -1316,7 +1392,8 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.client-tools [name=field-33]')"), false);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true);
   const clientData = { firstName: "Nadia", lastName: "Test", phone: "+213 550 12 34 56", email: "nadia@example.test",
-    dateOfBirth: "1990-01-01", "field-31": "2026-11-05", "field-32": "no" };
+    dateOfBirth: "1990-01-01", "field-31": "2026-11-05", "field-32": "no", clientType: "woman", wilaya: "16" };
+  await evaluate("document.querySelector('.client-tools details summary').click()");
   for (const [name, value] of Object.entries(clientData)) await setInput(`.client-tools [name="${name}"]`, value);
   await evaluate("document.querySelector('.client-tools button[type=submit]').click()");
   assert.equal(await evaluate("!!window.manualClient"), false, "required local values block incomplete creation");
@@ -1327,6 +1404,8 @@ try {
   assert.match(await evaluate("document.querySelector('.client-appointment-history').textContent"), /Aucun rendez-vous/);
   assert.equal(await evaluate("window.appointmentMutations"), mutationsBeforeCreation);
   await evaluate("document.querySelector('.client-custom-panel summary').click()");
+  assert.equal(await evaluate("document.querySelector('.client-profile [name=clientType]').value"), "woman");
+  await setInput(".client-profile [name=wilaya]", "01");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await setInput(".client-profile [name=field-34]", "Cuivre");
   await waitFor("document.querySelector('.client-delete button')?.disabled");
@@ -1335,6 +1414,7 @@ try {
   assert.equal(await evaluate("document.querySelector('.client-profile [name=field-34]').value"), "Cuivre");
   await evaluate("document.querySelector('.client-custom-panel button[type=submit]').click()");
   await waitFor("document.querySelector('.client-custom-panel [role=status]')?.textContent === 'Champs enregistrés.'");
+  assert.equal(await evaluate("window.manualClient.wilaya"), "01");
   await evaluate("document.querySelector('.client-delete button').click()");
   assert.equal(await evaluate("!!window.manualClient.deleted_at"), false);
   await evaluate("window.confirm = () => true; document.querySelector('.client-delete button').click()");
@@ -1439,6 +1519,36 @@ try {
   await evaluate("window.confirm = () => true; document.querySelector('.waitlist-request > button').click()");
   await waitFor("document.querySelector('.waitlist-panel')?.textContent.includes('Aucune demande')");
   console.log("Professional waitlist settings, enrollment, offers and explicit appointment preparation passed.");
+  await evaluate("document.querySelector('.pro-mobile-menu').click()");
+  await clickLabel(".pro-sidebar nav", "RDV annulés");
+  await waitFor("document.querySelectorAll('.cancellation button').length === 3");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await evaluate("document.querySelectorAll('.cancellation button')[1].click()");
+  await waitFor("document.querySelector('.agenda-create [role=alert]')?.textContent.includes('incomplet')");
+  assert.equal(await evaluate("document.querySelector('.agenda-service-picker input').checked"), false);
+  await key("Escape");
+  await evaluate("document.querySelector('.pro-mobile-menu').click()");
+  await clickLabel(".pro-sidebar nav", "RDV annulés");
+  await waitFor("document.querySelectorAll('.cancellation button').length === 3");
+  await evaluate("document.querySelectorAll('.cancellation button')[2].click()");
+  await waitFor("document.querySelector('.agenda-create')?.textContent.includes('Choisissez un collaborateur')");
+  assert.equal(await evaluate("!!document.querySelector('.agenda-create [role=alert], .agenda-create input[type=radio]:checked')"), false);
+  assert.equal(await evaluate("document.querySelector('.agenda-create .auth-submit').disabled"), true);
+  await key("Escape");
+  await evaluate("document.querySelector('.pro-mobile-menu').click()");
+  await clickLabel(".pro-sidebar nav", "RDV annulés");
+  await waitFor("!!document.querySelector('.cancellation button')");
+  await evaluate("document.querySelector('.cancellation button').click()");
+  await waitFor("document.querySelector('.agenda-create input[value=\"11:30\"]')?.checked");
+  assert.match(await evaluate("document.querySelector('.agenda-create').textContent"), /900 DA.*Total : 30 min · 1.000 DA/s);
+  assert.equal(await evaluate("window.appointmentMutations"), mutationsBeforeCreation);
+  await evaluate("document.querySelector('.agenda-create .auth-submit').click()");
+  await waitFor("!!document.querySelector('.agenda-create [role=alert]')");
+  assert.deepEqual(await evaluate("window.lastAppointmentPayload"), { action: "book", rebookFrom: 9, clientId: 7,
+    serviceIds: [1], staffId: 1, date: "2026-11-19", time: "11:30", expectedPrice: 1000, expectedDuration: 30 });
+  await key("Escape");
+  await waitFor("!document.querySelector('.agenda-create')");
+  console.log("Agenda display order, cancellation recovery and client statistics passed.");
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   const mobileTab = (index) => evaluate(`document.querySelectorAll('.pro-mobile-tabs button')[${index}].click()`);
   await mobileTab(1);
@@ -1956,6 +2066,7 @@ try {
     setValue.call(password, 'test-password');
     password.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
+  await waitFor("!document.querySelector('.auth-form button[type=submit]').disabled");
   await evaluate("document.querySelector('.auth-form button[type=submit]').click()");
   await waitFor("window.location.pathname === '/masalledereception/salons/1' && !!document.querySelector('.booking-content h1')");
   await waitFor("document.querySelector('.booking-time-option input[value=\"10:30\"]')?.checked");

@@ -84,12 +84,13 @@ def main():
     expect(professional.request(ENDPOINT + "?page=0"), 422)
     fields = {
         "firstName": "Nadia", "lastName": "Test", "phone": "+213 550 12 34 56",
-        "dateOfBirth": "1989-06-02", "email": f"manual-{SUFFIX}@example.test",
+        "dateOfBirth": "1989-06-02", "email": f"manual-{SUFFIX}@example.test", "clientType": "woman", "wilaya": "16",
     }
     create = {"action": "create", "newClient": fields}
     expect(professional.request(ENDPOINT, create, csrf=False), 403)
     expect(client.request(ENDPOINT, create), 403)
-    for invalid in ({"phone": "--------"}, {"dateOfBirth": "2099-01-01"}, {"dateOfBirth": "2025-02-29"}):
+    for invalid in ({"phone": "--------"}, {"dateOfBirth": "2099-01-01"}, {"dateOfBirth": "2025-02-29"},
+                    {"clientType": "invalid"}, {"wilaya": "00"}, {"wilaya": 16}):
         expect(professional.request(ENDPOINT, {**create, "newClient": {**fields, **invalid}}), 422)
     primary = expect(professional.request(ENDPOINT, create), 201)["clientId"]
     expect(professional.request(ENDPOINT, create), 409)
@@ -130,14 +131,18 @@ def main():
     assert expect(other_professional.request(FIELDS), 200)["fields"] == []
     color_key = str(color["id"])
     custom = {"action": "save_fields", "clientId": row["id"], "customFields": {color_key: "Acajou"}}
+    local = {**custom, "clientType": "other", "wilaya": "01"}
+    expect(professional.request(ENDPOINT, {**local, "wilaya": "59"}), 422)
+    expect(professional.request(ENDPOINT, local), 200)
     expect(professional.request(ENDPOINT, custom, csrf=False), 403)
     expect(other_professional.request(ENDPOINT, custom), 422)
     expect(professional.request(ENDPOINT, custom), 200)
     for invalid in ("x" * 256, None, 1):
         expect(professional.request(ENDPOINT, {**custom, "customFields": {color_key: invalid}}), 422)
     expect(professional.request(ENDPOINT, {**custom, "clientId": primary, "customFields": {color_key: "Cuivre"}}), 200)
-    assert "customFields" not in expect(client.request("client-profile.php"), 200)["profile"]
-    assert expect(other_professional.request(detail_path), 200)["client"]["customFields"] == {}
+    assert not {"customFields", "clientType", "wilaya"}.intersection(expect(client.request("client-profile.php"), 200)["profile"])
+    other_record = expect(other_professional.request(detail_path), 200)["client"]
+    assert other_record["customFields"] == {} and other_record["wilaya"] is None and other_record["clientType"] is None
     duplicates = ENDPOINT + "?view=duplicates"
     pairs = expect(professional.request(duplicates), 200)["pairs"]
     assert len(pairs) == 1 and pairs[0]["reason"] == "Même téléphone"
@@ -161,6 +166,8 @@ def main():
     assert len(by_alias) == 1 and by_alias[0]["id"] == primary and by_alias[0]["appointment_count"] == 2
     assert expect(professional.request("professional-agenda.php?clients=Client%201"), 200)["clients"][0]["id"] == primary
     grouped = expect(professional.request(detail_path), 200)
+    assert grouped["client"]["clientType"] == "woman" and grouped["client"]["wilaya"] == "16"
+    assert grouped["linkedClients"][0]["wilaya"] == "01"
     assert grouped["client"]["customFields"] == {color_key: "Cuivre"}
     assert grouped["linkedClients"][0]["customFields"] == {color_key: "Acajou"}
     assert grouped["client"]["id"] == primary and grouped["client"]["private_note"] == "Fiche principale"
@@ -188,6 +195,10 @@ def main():
     expect(professional.request(ENDPOINT, separate), 404)
     assert expect(professional.request(main_path), 200)["client"]["total_spent_dzd"] == 0
     restored = expect(professional.request(detail_path), 200)
+    assert restored["client"]["wilaya"] == "01" and restored["client"]["clientType"] == "other"
+    expect(professional.request(ENDPOINT, {**local, "wilaya": "", "clientType": ""}), 200)
+    cleared = expect(professional.request(detail_path), 200)["client"]
+    assert cleared["wilaya"] is None and cleared["clientType"] is None
     assert restored["client"]["customFields"] == {color_key: "Acajou"}
     assert restored["client"]["private_note"] == note and restored["client"]["appointment_count"] == 2
     assert restored["client"]["total_spent_dzd"] == 1800
@@ -245,7 +256,7 @@ def main():
         expect(professional.request(ENDPOINT, {**create, "newClient": {**new, "customFields": invalid}}), 422)
     extra_id = add("fields", customFields=answers)
     assert expect(professional.request(f"{ENDPOINT}?clientId={extra_id}"), 200)["client"]["customFields"] == answers
-    walk_in = {**booking, "time": "16:00", "newClient": {**fields, "email": f"walk-in-{SUFFIX}@example.test"}}
+    walk_in = {**booking, "time": "16:00", "newClient": {**fields, "firstName": "Nora", "email": f"walk-in-{SUFFIX}@example.test"}}
     expect(professional.request("appointments.php", walk_in), 422)
     walk_in["newClient"]["customFields"] = answers
     walk_in_id = expect(professional.request("appointments.php", walk_in), 201)["appointmentId"]
@@ -255,8 +266,33 @@ def main():
     expect(professional.request("appointments.php", {
         "action": "cancel", "appointmentId": walk_in_id, "expectedVersion": 1,
     }), 200)
+    journal = "professional-cancellations.php?by=salon"
+    archived, = expect(professional.request(journal), 200)["appointments"]
+    assert archived["archived"] and archived["client"] is None and archived["cancelled_by"] == "salon"
+    assert "phone_number" not in archived and "email" not in archived
+    resume = {**booking, "time": "16:00", "clientId": matches[0]["id"], "rebookFrom": walk_in_id}
+    expect(professional.request("appointments.php", resume), 404)
     expect(professional.request(ENDPOINT, {**restore, "clientId": matches[0]["id"]}), 200)
     assert expect(professional.request(ENDPOINT + "?q=walk-in"), 200)["clients"][0]["appointment_count"] == 0
+    expect(client.request("appointments.php", resume), 403)
+    expect(other_professional.request("appointments.php", {**resume, "clientId": row["id"]}), 409)
+    link = {**merge, "sourceId": matches[0]["id"]}
+    expect(professional.request(ENDPOINT, link), 200)
+    linked, = expect(professional.request(journal + "&q=Nadia"), 200)["appointments"]
+    assert linked["merged"] and linked["first_name"] == "Nora" and linked["client"]["id"] == primary
+    expect(professional.request("appointments.php", resume), 404)
+    expect(professional.request(ENDPOINT, {**link, "action": "unmerge"}), 200)
+    expect(professional.request("appointments.php", {**resume, "clientId": primary}), 409)
+    expect(professional.request("appointments.php", {**resume, "time": "10:00"}), 409)
+    expect(professional.request("appointments.php", {**resume, "expectedPrice": 1200}), 409)
+    replacement = expect(professional.request("appointments.php", resume), 201)["appointmentId"]
+    assert replacement != walk_in_id
+    expect(professional.request("appointments.php", {**resume, "time": "16:30"}), 409)
+    original, = expect(professional.request(journal), 200)["appointments"]
+    assert original["id"] == walk_in_id and original["replacement_start"] == date + " 16:00:00"
+    assert original["replacement_status"] == "confirmed" and not original["client"]
+    records = expect(professional.request(f"{ENDPOINT}?clientId={resume['clientId']}"), 200)["appointments"]
+    assert {b["id"]: b["status"] for b in records} == {walk_in_id: "cancelled", replacement: "confirmed"}
     expect(client.request("appointments.php", {**booking, "time": "16:30"}), 201)
     print("Professional clients passed: creation, search, local fields, trash, restoration, notes, merges and isolation.")
 

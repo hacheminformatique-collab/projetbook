@@ -138,11 +138,11 @@ if ($pdo instanceof PDO) {
 
     $requiredColumns = [
         'accounts' => ['session_version'],
-        'salon_clients' => ['salon_id', 'client_id', 'added_manually', 'merged_into', 'deleted_at'],
+        'salon_clients' => ['salon_id', 'client_id', 'added_manually', 'merged_into', 'deleted_at', 'client_type', 'wilaya_code'],
         'salon_client_fields' => ['id', 'salon_id', 'label', 'field_type', 'is_required', 'is_active'],
         'salon_client_values' => ['salon_id', 'client_id', 'field_id', 'field_value'],
         'staff_services' => ['staff_id', 'service_id'],
-        'salons' => ['waitlist_enabled'],
+        'salons' => ['waitlist_enabled', 'agenda_show_colors', 'agenda_field_order'],
         'services' => ['display_order', 'agenda_color', 'catalog_version'],
         'service_price_batches' => ['id', 'salon_id', 'actor_id', 'operation', 'amount', 'request_key', 'request_hash', 'changed_at'],
         'service_price_changes' => ['batch_id', 'service_id', 'service_name', 'old_price_dzd', 'new_price_dzd'],
@@ -151,7 +151,7 @@ if ($pdo instanceof PDO) {
         'staff_members' => ['display_order', 'agenda_color'],
         'products' => ['category', 'max_stock_quantity', 'supplier_id'],
         'stock_movements' => ['is_count'],
-        'appointments' => ['notification_version', 'no_show_at', 'booking_source'],
+        'appointments' => ['notification_version', 'no_show_at', 'booking_source', 'cancelled_at', 'cancelled_by', 'rebooked_from_id'],
         'appointment_reviews' => ['appointment_id', 'welcome', 'cleanliness', 'atmosphere', 'quality', 'review_text',
             'submitted_at', 'status', 'rejection_reason', 'salon_reply', 'moderated_at', 'moderated_by', 'revision'],
         'salon_hours' => ['pause_starts_at', 'pause_ends_at'],

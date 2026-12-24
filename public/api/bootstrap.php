@@ -145,6 +145,11 @@ function bookili_valid_phone(string $phone): bool
     return preg_match('/^\+?[0-9\s().-]{8,24}$/', $phone) === 1;
 }
 
+function bookili_valid_wilaya(mixed $value): bool
+{
+    return is_string($value) && preg_match('/^(0[1-9]|[1-4][0-9]|5[0-8])$/D', $value) === 1;
+}
+
 function bookili_valid_password(array $data): string
 {
     $password = $data['password'] ?? null;
