@@ -155,11 +155,11 @@ html:has(.results-page) { overflow-anchor: none; scroll-behavior: auto; }
 .results-inner > .eyebrow { text-align: left; }
 .results-inner h1 { margin: 15px 0 12px; font-size: clamp(32px, 5vw, 48px); font-weight: 500; letter-spacing: -.035em; }
 .results-summary { color: #59616b; }
-.results-filters { margin-bottom: 20px; }
-.results-filters label, .results-city-field { flex: 1 1 160px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.booking-toolbar.results-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); margin-bottom: 20px; }
+.results-filters label, .results-city-field { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .results-filters input, .results-filters select { min-width: 0; width: 100%; }
 .results-city-field { display: grid; gap: 6px; font-size: 14px; color: #59616b; }
-.results-filters .search-button { min-height: 42px; }
+.results-filters .search-button { min-height: 42px; padding: 10px 16px; }
 .city-suggestion-error { display: block; max-width: 24rem; color: #8a3448; font-size: 12px; }
 .commune-search { position: relative; flex: 1; min-width: 0; }
 .commune-search input { width: 100%; }
@@ -174,7 +174,7 @@ html:has(.results-page) { overflow-anchor: none; scroll-behavior: auto; }
 .empty-results-icon { display: grid; width: 48px; height: 48px; place-items: center; border-radius: 50%; margin: auto; background: var(--rose-soft); color: var(--rose-ink); font-size: 23px; }
 .empty-results h2 { margin: 22px 0 12px; font-size: 26px; font-weight: 500; }
 .empty-results p { max-width: 550px; margin: auto; color: #59616b; line-height: 1.7; }
-.empty-results .admin-nav-link { display: inline-block; margin-top: 16px; }
+.empty-results .admin-nav-link { display: inline-block; margin: 16px 4px 0; }
 
 .auth-page { min-height: 100svh; padding: 32px 24px 72px; background: #f7f7f7; }
 .auth-card { width: min(100%, 620px); margin: 44px auto 0; padding: 42px; border: 1px solid #e6e8eb; border-radius: 16px; background: #fff; }
@@ -829,7 +829,13 @@ button:disabled { cursor: wait; opacity: .6; }
   .account-nav { gap: 8px; font-size: 13px; }
   .professional-link, .account-link { padding: 12px; }
 }
+@media (min-width: 360px) and (max-width: 600px) {
+  .booking-toolbar.results-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .results-filters .results-wide { grid-column: 1 / -1; }
+}
 @media (max-width: 600px) {
+  .results-page { padding: 100px 16px 60px; }
+  .results-inner > .results-back { margin-bottom: 24px; }
   .hero { min-height: max(590px, 100svh); padding-inline: 16px; }
   .hero h1 { font-size: clamp(29px, 6.7vw, 38px); }
   .hero-title-break { display: none; }

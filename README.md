@@ -128,6 +128,12 @@ BOOKILI_TEST_URL=http://localhost:8765 BOOKILI_TEST_SETUP_TOKEN=cle_de_test pyth
 Le premier processus reste dans un terminal pendant que le test s'exécute
 dans un autre. Ne jamais utiliser ces tests de création de données en production.
 
+Sur une autre **base jetable neuve**, avec PDO MySQL, PHP cURL et le même
+`BOOKILI_CONFIG_PATH` que le serveur de test, exécuter
+`BOOKILI_DISPOSABLE_TEST=1 BOOKILI_TEST_URL=http://localhost:8765 php tests/directory.php`.
+Ce test crée 52 salons et vérifie les cinq tris, les seuils de note publique
+et l’ordre des créneaux sur plusieurs pages.
+
 Le test `tests/inventory.py` utilise les mêmes variables et nécessite sa propre
 base jetable neuve avec plusieurs workers PHP. Il vérifie les droits par salon,
 les entrées/sorties, les stocks bas, l'archivage, l'historique, les exports CSV,
@@ -511,10 +517,24 @@ prix le plus bas parmi les prestations actives qui correspondent aux filtres.
 Si le mot-clé correspond au nom du salon ou à sa ville, toutes ses prestations
 actives dans la catégorie sélectionnée sont prises en compte. Un terme métier
 comme « Coiffure » trouve aussi les prestations de cette catégorie, même
-si leur nom ne contient pas le mot recherché. Les résultats
-sont triés par nom par défaut ; le tri par prix croissant utilise ce tarif
-sur l’ensemble des résultats, avant pagination. Les nouveaux
-filtres conservent la catégorie sélectionnée et repartent à la première page.
+si leur nom ne contient pas le mot recherché.
+
+**Trier par** classe tous les résultats avant la pagination : nom de A à Z
+par défaut, prix croissant (« À partir de »), meilleure note, popularité
+(nombre d’avis publiés) ou prochaine disponibilité. À note égale, le salon
+avec le plus d’avis passe en premier ; à popularité égale, la meilleure note
+l’emporte. Ces deux tris placent les salons sans avis en dernier. Le tri par
+disponibilité compare la date puis l’heure du créneau proposé sur chaque
+carte, avec les salons sans créneau jusqu’à J+60 à la fin.
+
+**Filtrer par note** applique un seuil inclusif de 4,5, 4 ou 3,5 sur 5 à la
+moyenne publique affichée, arrondie au dixième. Seule l’option **Toutes les
+notes** (par défaut) inclut les salons sans avis publié. Les choix s’appliquent
+avec **Rechercher** et conservent la catégorie en revenant à la première page.
+Par exemple, `/recherche?tri=popularite&note=4.5` classe par nombre d’avis
+les salons notés au moins 4,5. Les autres valeurs de `tri` sont `note`, `prix`
+et `disponibilite` ; omettre `tri` pour le nom et `note` pour toutes les notes.
+
 Chaque carte propose le premier créneau disponible pour une prestation qui
 correspond aux filtres. Le calcul retient, pour chaque collaborateur, la
 prestation compatible la plus courte. Le nom et le tarif de la prestation proposée sont
@@ -532,10 +552,9 @@ présent. Un lien direct vers un salon revient à l’annuaire sans filtre.
 Dans **Historique**, **Réserver à nouveau** reprend les prestations connues
 et le collaborateur du rendez-vous, sans réutiliser son horaire ni le modifier.
 Le client vérifie les tarifs actuels, choisit un créneau puis confirme.
-Si aucun établissement n’est trouvé, le client peut retirer le filtre de
-ville pour chercher dans la wilaya sélectionnée, puis retirer le filtre de
-wilaya pour chercher dans toute l’Algérie. Le mot-clé, la catégorie et le tri
-sont conservés. La fiche
+Si aucun établissement n’est trouvé, le client peut retirer uniquement le
+filtre de note ou élargir la zone à la wilaya sélectionnée puis à toute
+l’Algérie. Les autres filtres et le tri sont conservés. La fiche
 `/salons/ID` présente les prestations, l'adresse, le téléphone et les
 disponibilités. Les comptes suspendus et les salons masqués ne sont pas
 réservables.

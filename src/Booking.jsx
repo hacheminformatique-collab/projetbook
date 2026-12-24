@@ -91,11 +91,13 @@ export function DirectoryResults({ position }) {
   const currentPage = Number(params.get("page") || 1);
   const city = params.get("ville")?.trim();
   const wilaya = getWilayaName(params.get("wilaya"));
-  const broaderSearch = new URLSearchParams(params);
-  broaderSearch.delete("page");
-  broaderSearch.delete("ville");
-  if (!city) broaderSearch.delete("wilaya");
-  const broaderLink = `/recherche${broaderSearch.size ? `?${broaderSearch}` : ""}`;
+  const minRating = params.get("note");
+  const withoutFilter = (name) => {
+    const next = new URLSearchParams(params);
+    next.delete("page");
+    next.delete(name);
+    return `/recherche${next.size ? `?${next}` : ""}`;
+  };
   const pageLink = (page) => {
     const next = new URLSearchParams(search);
     next.set("page", String(page));
@@ -135,10 +137,11 @@ export function DirectoryResults({ position }) {
       {result?.salons.length === 0 && (
         <div className="empty-results">
           <h2>Aucun établissement pour cette recherche</h2>
-          <p>{city || wilaya
-            ? "Élargissez la zone ou modifiez vos filtres."
-            : "Essayez une autre prestation ou une autre catégorie."}</p>
-          {(city || wilaya) && <Link className="admin-nav-link" to={broaderLink}>
+          <p>{minRating ? "Essayez toutes les notes en conservant les autres critères."
+            : city || wilaya ? "Élargissez la zone ou modifiez vos filtres."
+              : "Essayez une autre prestation ou une autre catégorie."}</p>
+          {minRating && <Link className="admin-nav-link" to={withoutFilter("note")}>Retirer le filtre de note</Link>}
+          {(city || wilaya) && <Link className="admin-nav-link" to={withoutFilter(city ? "ville" : "wilaya")}>
             {city && wilaya ? `Rechercher dans toute la wilaya de ${wilaya}` : "Rechercher dans toute l’Algérie"}
           </Link>}
         </div>

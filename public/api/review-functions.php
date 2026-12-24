@@ -16,6 +16,8 @@ const BOOKILI_REVIEW_MEANS = 'COUNT(*) AS total, ROUND(AVG(' . BOOKILI_REVIEW_SC
 const BOOKILI_REVIEW_FROM = " FROM appointment_reviews r
     INNER JOIN appointments b ON b.id = r.appointment_id AND b.status = 'confirmed' AND b.booking_source = 'online'
     INNER JOIN accounts a ON a.id = b.client_id AND a.role = 'client' AND a.status = 'active' ";
+const BOOKILI_PUBLIC_REVIEW_SELECT = 'SELECT b.salon_id, ' . BOOKILI_REVIEW_MEANS . BOOKILI_REVIEW_FROM .
+    "WHERE r.status = 'approved'";
 
 function bookili_review_scores(array $row): array
 {
@@ -38,8 +40,7 @@ function bookili_review_summaries(PDO $pdo, array $salonIds): array
 {
     if (!$salonIds) return [];
     $ids = implode(',', array_fill(0, count($salonIds), '?'));
-    $statement = $pdo->prepare('SELECT b.salon_id, ' . BOOKILI_REVIEW_MEANS . BOOKILI_REVIEW_FROM .
-        "WHERE b.salon_id IN ($ids) AND r.status = 'approved' GROUP BY b.salon_id");
+    $statement = $pdo->prepare(BOOKILI_PUBLIC_REVIEW_SELECT . " AND b.salon_id IN ($ids) GROUP BY b.salon_id");
     $statement->execute($salonIds);
     $summaries = [];
     foreach ($statement as $row) {

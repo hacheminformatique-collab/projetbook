@@ -130,6 +130,12 @@ function HomePage() {
   );
 }
 
+const directorySorts = [
+  ["note", "Les mieux notés"], ["popularite", "Les plus populaires (nombre d’avis)"],
+  ["prix", "Prix croissant"], ["disponibilite", "Prochaine disponibilité"],
+];
+const minimumRatings = [["4.5", "⭐ 4,5 et plus"], ["4", "⭐ 4 et plus"], ["3.5", "⭐ 3,5 et plus"]];
+
 function SearchResults({ directoryPosition }) {
   const { search, key } = useLocation();
   const navigate = useNavigate();
@@ -139,8 +145,10 @@ function SearchResults({ directoryPosition }) {
   const wilayaName = isWilayaCode(requestedWilaya) ? getWilayaName(requestedWilaya) : null;
   const city = (params.get("ville") || "").trim();
   const category = serviceCategories.find(([value]) => value === params.get("categorie"));
+  const sort = directorySorts.find(([value]) => value === params.get("tri"));
+  const rating = minimumRatings.find(([value]) => value === params.get("note"));
   const initialFilters = () => ({
-    q: query, ville: city, wilaya: wilayaName ? requestedWilaya : "", tri: params.get("tri") === "prix" ? "prix" : "",
+    q: query, ville: city, wilaya: wilayaName ? requestedWilaya : "", tri: sort?.[0] || "", note: rating?.[0] || "",
   });
   const [draft, setDraft] = useState(() => ({ search, filters: initialFilters() }));
   const filters = draft.search === search ? draft.filters : initialFilters();
@@ -150,7 +158,7 @@ function SearchResults({ directoryPosition }) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const next = new URLSearchParams();
-    for (const filter of ["q", "ville", "wilaya", "tri"]) {
+    for (const filter of ["q", "ville", "wilaya", "tri", "note"]) {
       const value = fields.get(filter).trim();
       if (value) next.set(filter, value);
     }
@@ -186,9 +194,11 @@ function SearchResults({ directoryPosition }) {
             {query ? <>Recherche : <strong>« {query} »</strong></> : "Toutes les prestations"}
             {city && <> · {city}</>}
             {wilayaName ? <> · Wilaya : {wilayaName}</> : !city && " · Toutes les wilayas"}
+            {rating && <> · {rating[1]}</>}
+            {sort && <> · Tri : {sort[1]}</>}
           </p>
           <form className="booking-toolbar results-filters" role="search" aria-label="Affiner la recherche" onSubmit={applyFilters}>
-            <label>Salon ou prestation<input name="q" maxLength={100} value={filters.q} onChange={(event) => updateFilters({ q: event.target.value })} /></label>
+            <label className="results-wide">Salon ou prestation<input name="q" maxLength={100} value={filters.q} onChange={(event) => updateFilters({ q: event.target.value })} /></label>
             <div className="results-city-field"><span>Ville en Algérie</span>
               <CommuneSearchInput label="Ville en Algérie" name="ville" value={filters.ville}
                 onChange={(value) => updateFilters({
@@ -200,9 +210,13 @@ function SearchResults({ directoryPosition }) {
               <option value="">Toutes les wilayas</option>
               {algerianWilayas.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
             </select></label>
-            <label>Trier par<select name="tri" value={filters.tri} onChange={(event) => updateFilters({ tri: event.target.value })}>
+            <label className="results-wide">Trier par<select name="tri" value={filters.tri} onChange={(event) => updateFilters({ tri: event.target.value })}>
+              {directorySorts.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               <option value="">Nom (A à Z)</option>
-              <option value="prix">Prix croissant</option>
+            </select></label>
+            <label>Filtrer par note<select name="note" value={filters.note} onChange={(event) => updateFilters({ note: event.target.value })}>
+              {minimumRatings.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              <option value="">Toutes les notes</option>
             </select></label>
             <button type="submit" className="search-button">Rechercher</button>
           </form>

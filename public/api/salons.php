@@ -60,9 +60,18 @@ try {
     $wilaya = $_GET['wilaya'] ?? '';
     $category = $_GET['categorie'] ?? '';
     $sort = $_GET['tri'] ?? '';
+    $minRating = $_GET['note'] ?? '';
     $page = isset($_GET['page']) ? bookili_id($_GET['page']) : 1;
+    $order = match ($sort) {
+        '', 'disponibilite' => 'name, id',
+        'note' => 'score DESC, total DESC, name, id',
+        'popularite' => 'total DESC, score DESC, name, id',
+        'prix' => 'from_price ASC, name, id',
+        default => null,
+    };
     if (!is_string($query) || strlen($query) > 400 || !is_string($city) || strlen($city) > 400
-        || !is_string($wilaya) || !is_string($category) || !in_array($sort, ['', 'prix'], true) || $page > 10000
+        || !is_string($wilaya) || !is_string($category) || $order === null || $page > 10000
+        || !in_array($minRating, ['', '4.5', '4', '3.5'], true)
         || ($wilaya !== '' && !preg_match('/^(0[1-9]|[1-4][0-9]|5[0-8])$/D', $wilaya))
         || ($category !== '' && !in_array($category, [...BOOKILI_SERVICE_CATEGORIES, 'cadeau'], true))) {
         bookili_json_response(422, ['error' => 'Les filtres de recherche sont invalides.']);
@@ -109,23 +118,39 @@ try {
         $pattern = '%' . strtr($term, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
         $params += ['salon_query' => $pattern, 'city_query' => $pattern, 'service_query' => $pattern];
     }
-    $order = $sort === 'prix' ? 'from_price ASC, s.name, s.id' : 's.name, s.id';
-    $statement = $pdo->prepare(
-        "SELECT s.id, s.name, s.city, s.wilaya_code, s.address,
-                (SELECT photo.id FROM salon_photos photo
-                 WHERE photo.salon_id = s.id AND photo.status = 'approved'
-                 ORDER BY photo.position, photo.id LIMIT 1) AS presentation_photo_id,
-                MIN(v.price_dzd) AS from_price
-         $sql GROUP BY s.id, s.name, s.city, s.wilaya_code, s.address
-         ORDER BY $order LIMIT 21 OFFSET " . (($page - 1) * 20)
-    );
-    $statement->execute($params);
+    $search = "SELECT s.id, s.name, s.city, s.wilaya_code, s.address,
+                      (SELECT photo.id FROM salon_photos photo
+                       WHERE photo.salon_id = s.id AND photo.status = 'approved'
+                       ORDER BY photo.position, photo.id LIMIT 1) AS presentation_photo_id,
+                      MIN(v.price_dzd) AS from_price
+               $sql GROUP BY s.id, s.name, s.city, s.wilaya_code, s.address";
+    $searchParams = $params;
+    $withReviews = $minRating !== '' || in_array($sort, ['note', 'popularite'], true);
+    if ($withReviews) {
+        // Aggregate reviews separately so matching several services never multiplies the vote count.
+        $search = "SELECT matches.*, ratings.* FROM ($search) matches
+                   LEFT JOIN (" . BOOKILI_PUBLIC_REVIEW_SELECT . " GROUP BY b.salon_id) ratings ON ratings.salon_id = matches.id";
+        if ($minRating !== '') {
+            $search .= ' WHERE ratings.score >= :min_rating';
+            $searchParams['min_rating'] = $minRating;
+        }
+    }
+    $bySlot = $sort === 'disponibilite';
+    $offset = ($page - 1) * 20;
+    $search .= " ORDER BY $order";
+    if (!$bySlot) $search .= " LIMIT 21 OFFSET $offset";
+    $statement = $pdo->prepare($search);
+    $statement->execute($searchParams);
     $salons = $statement->fetchAll();
-    $hasMore = count($salons) > 20;
-    if ($hasMore) array_pop($salons);
-    if ($salons) {
+    $hasMore = count($salons) > ($bySlot ? $offset + 20 : 20);
+    if (!$bySlot && $hasMore) array_pop($salons);
+    if ($bySlot && $offset >= count($salons)) $salons = [];
+
+    $next = [];
+    $today = bookili_now()->setTime(0, 0);
+    foreach (array_chunk(array_column($salons, 'id'), 50) as $batch) {
         // Keep all matching services: the shortest one may not be offered by the first available member.
-        $ids = implode(',', array_map('intval', array_column($salons, 'id')));
+        $ids = implode(',', array_map('intval', $batch));
         $statement = $pdo->prepare(
             "SELECT s.id, v.id AS serviceId, v.name AS serviceName, v.duration_minutes, v.price_dzd
              $sql AND s.id IN ($ids) ORDER BY v.duration_minutes, v.price_dzd, v.display_order IS NULL, v.display_order, v.id"
@@ -138,15 +163,31 @@ try {
                 'preview' => ['serviceId' => $row['serviceId'], 'serviceName' => $row['serviceName'], 'price' => $row['price_dzd']],
             ];
         }
-        $next = bookili_next_slots($pdo, $services, bookili_now()->setTime(0, 0));
-        $summaries = bookili_review_summaries($pdo, array_column($salons, 'id'));
-        foreach ($salons as &$salon) {
-            $id = $salon['id'];
-            $salon['nextSlot'] = $next[$id] ?? null;
-            $salon['reviewSummary'] = $summaries[$id] ?? null;
-        }
-        unset($salon);
+        $next += bookili_next_slots($pdo, $services, $today);
     }
+    if ($bySlot) {
+        // Stable sort keeps the SQL name/id order for equal starts and for salons with no slot.
+        usort($salons, static function (array $left, array $right) use ($next): int {
+            $a = $next[$left['id']] ?? null;
+            $b = $next[$right['id']] ?? null;
+            if (!$a || !$b) return ($a === null) <=> ($b === null);
+            return $a['date'] <=> $b['date'] ?: $a['time'] <=> $b['time'];
+        });
+        $salons = array_slice($salons, $offset, 20);
+    }
+    $summaries = $withReviews ? [] : bookili_review_summaries($pdo, array_column($salons, 'id'));
+    $reviewFields = array_flip(['total', 'score', ...BOOKILI_REVIEW_CRITERIA]);
+    foreach ($salons as &$salon) {
+        $id = $salon['id'];
+        if ($withReviews) {
+            if (isset($salon['total'])) $summaries[$id] = bookili_review_metrics(array_intersect_key($salon, $reviewFields));
+            $salon = array_diff_key($salon, $reviewFields);
+            unset($salon['salon_id']);
+        }
+        $salon['nextSlot'] = $next[$id] ?? null;
+        $salon['reviewSummary'] = $summaries[$id] ?? null;
+    }
+    unset($salon);
     bookili_json_response(200, ['salons' => $salons, 'hasMore' => $hasMore]);
 } catch (Throwable $error) {
     bookili_database_error($error);

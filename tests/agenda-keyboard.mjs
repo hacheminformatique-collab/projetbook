@@ -1710,7 +1710,7 @@ try {
   await send("Page.navigate", { url: `${origin}/masalledereception/recherche?q=Coupe&ville=S%C3%A9tif&wilaya=19&categorie=coiffeur&page=2` });
   await waitFor("window.directoryQuery?.page === '2'");
   const filterValues = () => evaluate("Object.fromEntries(new FormData(document.querySelector('.results-filters')))");
-  assert.deepEqual(await filterValues(), { q: "Coupe", ville: "Sétif", wilaya: "19", tri: "" });
+  assert.deepEqual(await filterValues(), { q: "Coupe", ville: "Sétif", wilaya: "19", tri: "", note: "" });
   await evaluate(`(() => {
     const input = document.querySelector('.results-filters input[name=ville]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Set');
@@ -1725,20 +1725,32 @@ try {
     form.elements.ville.value = ' ';
     form.elements.wilaya.value = '31';
     form.elements.tri.value = 'prix';
+    form.elements.note.value = '4.5';
     form.requestSubmit();
   })()`);
   await waitFor("window.directoryQuery?.wilaya === '31'");
-  assert.deepEqual(await evaluate("window.directoryQuery"), { q: "Brushing", wilaya: "31", categorie: "coiffeur", tri: "prix" });
-  assert.match(await evaluate("document.querySelector('.results-summary').textContent"), /Brushing.*Wilaya : Oran/);
+  assert.deepEqual(await evaluate("window.directoryQuery"), { q: "Brushing", wilaya: "31", categorie: "coiffeur", tri: "prix", note: "4.5" });
+  assert.match(await evaluate("document.querySelector('.results-summary').textContent"), /Brushing.*Wilaya : Oran.*4,5 et plus.*Prix croissant/);
   const nextResults = await evaluate("document.querySelector('.results-page .pagination a').href");
   assert.equal(new URL(nextResults).searchParams.get("tri"), "prix");
+  assert.equal(new URL(nextResults).searchParams.get("note"), "4.5");
   assert.equal(new URL(nextResults).searchParams.get("page"), "2");
   const allCategories = await evaluate("document.querySelector('#categories a').href");
   assert.equal(new URL(allCategories).searchParams.get("tri"), "prix");
+  assert.equal(new URL(allCategories).searchParams.get("note"), "4.5");
   await evaluate("history.back()");
   await waitFor("window.directoryQuery?.page === '2' && document.querySelector('.results-summary')?.textContent.includes('Coupe')");
   assert.deepEqual(await evaluate("window.directoryQuery"), { q: "Coupe", ville: "Sétif", wilaya: "19", categorie: "coiffeur", page: "2" });
-  console.log("Public directory filters passed.");
+  assert.equal((await filterValues()).note, "");
+  await setInput(".results-filters [name=tri]", "note");
+  await setInput(".results-filters [name=note]", "3.5");
+  await evaluate("document.querySelector('.results-filters').requestSubmit()");
+  await waitFor("window.directoryQuery?.tri === 'note' && document.querySelectorAll('.empty-results a').length === 2");
+  assert.equal(await evaluate("window.directoryQuery.note"), "3.5");
+  await evaluate("document.querySelector('.empty-results a').click()");
+  await waitFor("!window.directoryQuery.note && !!document.querySelector('.empty-results a')");
+  assert.deepEqual(await evaluate("window.directoryQuery"), { q: "Coupe", ville: "Sétif", wilaya: "19", categorie: "coiffeur", tri: "note" });
+  console.log("Public directory filters and rating reset passed.");
 
   await send("Page.navigate", { url: `${origin}/masalledereception/recherche?q=Coupe&ville=S%C3%A9tif&wilaya=19&categorie=coiffeur&tri=prix&page=2` });
   await waitFor("window.directoryQuery?.tri === 'prix' && document.querySelectorAll('.empty-results a').length === 1");
@@ -1788,7 +1800,7 @@ try {
   }
   console.log("Algerian city suggestions passed.");
 
-  const directoryUrl = `${origin}/masalledereception/recherche?q=coiffure&ville=Ghazaouet&wilaya=13&tri=prix&categorie=coiffeur&page=2#categories`;
+  const directoryUrl = `${origin}/masalledereception/recherche?q=coiffure&ville=Ghazaouet&wilaya=13&tri=popularite&note=4&categorie=coiffeur&page=2#categories`;
   await send("Page.navigate", { url: directoryUrl });
   for (const [link, back] of [[".back-link", "document.querySelector('.booking-content .results-back').click()"], [".next-slot", "history.back()"]]) {
     await waitFor("document.querySelector('.salon-grid .next-slot')?.textContent.includes('Demain à 11:30')");
@@ -1807,10 +1819,13 @@ try {
     assert.equal(await evaluate("location.href"), directoryUrl);
     assert.equal(await evaluate("window.scrollY"), top);
     assert.equal(await evaluate("document.querySelectorAll('.results-filters').length"), 1);
-    assert.deepEqual(await filterValues(), { q: "coiffure", ville: "Ghazaouet", wilaya: "13", tri: "prix" });
+    assert.deepEqual(await filterValues(), { q: "coiffure", ville: "Ghazaouet", wilaya: "13", tri: "popularite", note: "4" });
   }
+  await setInput(".results-filters [name=tri]", "disponibilite");
+  await setInput(".results-filters [name=note]", "");
   await evaluate("window.clientBookingTest = true; document.querySelector('.results-filters').requestSubmit()");
   await waitFor("!!document.querySelector('.salon-grid button.favorite-toggle')");
+  assert.deepEqual(await evaluate("window.directoryQuery"), { q: "coiffure", ville: "Ghazaouet", wilaya: "13", categorie: "coiffeur", tri: "disponibilite" });
   await evaluate("document.querySelector('.salon-grid button.favorite-toggle').click()");
   await waitFor("window.favoriteSalons[0]?.id === 2");
 

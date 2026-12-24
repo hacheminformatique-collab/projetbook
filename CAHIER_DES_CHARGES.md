@@ -38,7 +38,7 @@ maquettes mobiles dans ce lot.
 | 79–81 · Occupation | Disponibilités et horaires connus. | Grille jour/heure et taux par prestation et collaborateur ; définir le temps disponible hors pauses, fermetures et absences. |
 | 82 · Fiches | Coordonnées, notes privées, dépenses et fréquence. Champs privés du salon (texte, date, oui/non), visibilité et saisie obligatoire configurables. | Les champs du salon ne changent pas les données d’identité obligatoires du compte client. |
 | 83–84 · Accueil | Recherche centrée « Salon ou prestation » puis « Ville en Algérie », couverture pleine hauteur, en-tête transparent puis clair, FAQ en dessous. | Conserver le rose BOOKILI et les raccourcis métiers sous la recherche plutôt que dupliquer le menu. Pas de bouton « Offrir » actif. |
-| 85–87 · Annuaire | Cartes avec ou sans image, prochain créneau, favoris, commune et wilaya, tri, catégorie, retour aux filtres, page, position et focus du salon. | Les deux ou quatre formulaires des captures 86–87 ne sont pas reproduits sur la version locale. Vérifier sur l’hébergement qu’une seule barre reste affichée après plusieurs recherches identiques. |
+| 85–87 · Annuaire | Cartes avec ou sans image, prochain créneau, favoris, commune, wilaya, catégorie, note minimale, tri par note, nombre d’avis, prix, disponibilité ou nom. Retour aux filtres, page, position et focus du salon. | Les deux ou quatre formulaires des captures 86–87 ne sont pas reproduits sur la version locale. Vérifier sur l’hébergement qu’une seule barre reste affichée après plusieurs recherches identiques. |
 
 **Tableau de bord (20–23 et PDF).** Prévoir une vue imprimable affichant
 période, équipe, inclusion des clients de passage, jours ouvrés et personnes
@@ -222,6 +222,11 @@ textes restent privés dans **Super-admin → Avis à modérer** jusqu’à déc
 Les moyennes publiques excluent les avis en attente et refusés. L’option
 d’inclusion des refus ne concerne que les statistiques du salon. Vérifier sur
 l’hébergement les e-mails d’invitation et de refus et le retour après connexion.
+
+L’annuaire utilise la même moyenne que la fiche du salon. Les seuils de
+4,5, 4 et 3,5 incluent la note affichée. **Toutes les notes** conserve aussi
+les établissements sans avis publié. Les cinq tris s’appliquent à toute la
+recherche avant pagination, sans migration supplémentaire après la 038.
 
 ## Paiements à garder en attente
 
