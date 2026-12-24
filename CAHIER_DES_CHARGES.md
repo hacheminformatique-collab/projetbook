@@ -1,9 +1,68 @@
 # Cahier des charges BOOKILI
 
-Plan de réalisation issu de l’audit du 21 novembre 2026 : captures pro 2–82,
-captures accueil 83–84, PDF Tableau de bord et trois captures mobiles.
-Les références ne sont pas incluses dans le dépôt. Les estimations sont en
-jours ouvrés d’intégration et de tests locaux, hors dépendances externes.
+## Comparaison du 24 décembre 2026
+
+Les deux ZIP contiennent 81 captures professionnelles (2–82), deux captures
+d’accueil (83–84) et le PDF Tableau de bord (une page). Les trois captures
+jointes séparément (85–87) montrent l’annuaire BOOKILI **sur ordinateur**.
+Les références restent hors du dépôt. La comparaison porte sur les fonctions
+et l’organisation des écrans, pas sur une conformité au pixel près ni sur
+l’état de l’hébergement. Les écrans étroits sont simulés, sans nouvelles
+maquettes mobiles dans ce lot.
+
+| Captures | Présent dans BOOKILI | Écart ou décision |
+| --- | --- | --- |
+| 2 · Agenda | Grille par collaborateur, calendrier, jour/semaine sur PC, filtres, pauses, absences, création et déplacement. Les préférences restent actives entre rubriques. | Ajouter couleurs et ordre personnalisés ; conserver le jour sur mobile. |
+| 3–4 · Encaissement | Menu latéral groupé, ticket produits/prestations, reprise du panier local, tickets en attente, encaissement depuis le RDV. | Permettre d’ajouter un produit au RDV sans modifier ses prestations. Étudier rattachement client et montant libre. |
+| 5–7 · Transactions | Journal, règlements, fond de caisse, dépôts, retraits et remises en banque. | Comparer le comptage réel au solde attendu et clôturer une session. |
+| 8 · Échéances | Enregistrement des règlements déjà reçus. | Gérer les échéances, paiements partiels, soldes, impayés et exports sans débit bancaire. |
+| 9–11 · Indicateurs | Ventes, annulations, panier moyen, ventilation, comparaison, impression et CSV. | Compléter graphiques et détail horaire. Distinguer montants de caisse et chiffre d’affaires fiscal. |
+| 12–14 · Détails | Rapports par collaborateur, prestation et produit. | Ventiler les remises et définir le coût d’achat historique avant de calculer les marges. |
+| 15–19 · États | Règlements, mouvements d’espèces et cartes cadeaux en salon. | Restent les rapports par tranche horaire, session et carte ; pourboires à cadrer. Pas de HT/TVA/TTC sans validation. |
+| 20–23 + PDF · Pilotage | Statistiques par période et équipe, panier moyen, taux de retour et ventes par catégorie. | Voir les critères du tableau de bord ci-dessous. |
+| 24–28 · Cartes et cures | Cartes émises et expirées, soldes et export. | Isoler l’historique des utilisations et ses exports ; ajouter cures émises, consommées et expirées. |
+| 29–32 · Stocks | Seuils, catégories, fournisseurs, commandes et réceptions, mouvements, comptages individuels et en masse. | Distinguer valorisation d’achat et de vente ; ajouter une vue consolidée des inventaires et de leurs écarts. |
+| 33–35 · Clients | Recherche, notes, historique, création depuis l’agenda, accès direct sur mobile. | Création autonome, RDV depuis la fiche, restauration et fusion contrôlée des doublons sans affecter les autres salons. |
+| 36–40 · Avis | La modération existante porte sur le contenu du salon, pas les avis. | Dépôt, modération, motifs de refus, réponse et statistiques par prestation et collaborateur. |
+| 41–46 · Analyse clients | Dépenses et fréquence individuelles sur les visites avec vente. | Classements par période, distinction prestation/revente, nouveaux clients par origine et répartition géographique. |
+| 47–49 · Agenda | Catalogue, collaborateurs et horaires, visibilité des informations du RDV et bouton d’ajout. | Compétences, ordre, duplication, couleurs, aperçu et historique des changements de tarifs en masse. |
+| 50–51 · Catalogue | Gestion des produits et des prestations. | Contenus de marque uniquement après accord des partenaires ; ne pas importer les médias des références. |
+| 52–56 · Paramètres caisse | Cartes en salon et modes de règlement prédéfinis. | Remises en DA ou %, fidélité, forfaits, cures et modes personnalisés. L’achat en ligne reste en attente. |
+| 57–60 · Établissement | Coordonnées, visibilité, message, descriptif, galerie modérée et couverture. | Lien CGV, recadrage et téléchargement ; localisation sur carte à cadrer. |
+| 61 · Notifications | Envois transactionnels et suivi des échecs côté administration. | Préférences par événement, destinataires et cloche mobile. |
+| 62–64 · Horaires | Horaires hebdomadaires, pauses, fermetures et affichage de la journée complète. | Horaires exceptionnels partiels, plage d’affichage personnalisée et activation des réservations indépendante de la publication. |
+| 65–68 · Réservation | Fenêtre commune de 60 jours et contrôle des disponibilités. | Paramétrer délais, annulation, fréquence par prestation, jours fériés en Algérie et liste d’attente. |
+| 69–71 · Accès | Compte professionnel et équipe de planning distincts. | Comptes employés, permissions et révocation des sessions ; intégrations Google/Meta séparées. |
+| 72 · RDV annulés | Annulation et historique client. | Journal des RDV annulés sur 30 jours et reprise avec nouveau contrôle des disponibilités. Le journal des ventes annulées ne le remplace pas. |
+| 73–78 · RDV | Non-présentations et taux de retour, filtre par équipe, statistiques accessibles sur PC et mobile. | Distinguer origine en ligne/en salon, nouveaux clients, tranches horaires et détail des absences par prestation et collaborateur. |
+| 79–81 · Occupation | Disponibilités et horaires connus. | Grille jour/heure et taux par prestation et collaborateur ; définir le temps disponible hors pauses, fermetures et absences. |
+| 82 · Fiches | Coordonnées, notes privées, dépenses et fréquence. | Champs configurables, visibilité et caractère obligatoire à définir selon la finalité. |
+| 83–84 · Accueil | Recherche centrée « Salon ou prestation » puis « Ville en Algérie », couverture pleine hauteur, en-tête transparent puis clair, FAQ en dessous. | Conserver le rose BOOKILI et les raccourcis métiers sous la recherche plutôt que dupliquer le menu. Pas de bouton « Offrir » actif. |
+| 85–87 · Annuaire | Cartes avec ou sans image, commune et wilaya, tri, catégorie, retour aux filtres, page, position et focus du salon. | Les deux ou quatre formulaires des captures 86–87 ne sont pas reproduits sur la version locale. Vérifier sur l’hébergement qu’une seule barre reste affichée après plusieurs recherches identiques. |
+
+**Tableau de bord (20–23 et PDF).** Prévoir une vue imprimable affichant
+période, équipe, inclusion des clients de passage, jours ouvrés et personnes
+actives. Séparer prestations, revente et total en DA, par période, jour et
+personne active, avec panier moyen et part de chaque activité. Distinguer
+visites avec prestation et ventes seules, puis part des visites par famille de
+services. Définir les dénominateurs et les catégories de clientèle avant de
+calculer les ratios ; afficher « — » en l’absence de base de calcul. Les
+exemples en euros et les classifications fiscales du PDF ne sont pas des
+règles de calcul pour BOOKILI.
+
+## Ordre des travaux
+
+1. Comparaison des références reçues : synthèse ci-dessus ; fidélité sur appareils réels à confirmer.
+2. Ergonomie : premier lot intégré (navigation, panier, recherche, progression de réservation et nouvelle réservation depuis l’historique). Restent les premières disponibilités dans l’annuaire, le prochain jour libre, le premier collaborateur disponible, les favoris, les raccourcis et alertes métier.
+3. Agenda et fichier clients : prise de RDV depuis la fiche, compétences, personnalisation, doublons et avis.
+4. Caisse : ventes mixtes liées aux RDV, échéances, remises, fidélité, forfaits et justificatifs adaptés à l’Algérie.
+5. Statistiques et réglages : indicateurs du PDF, occupation et paramètres de réservation.
+6. Administration : accès employés, notifications, consultation des paiements et factures côté professionnel, règles d’abonnement avant automatisation.
+7. Recette, optimisation et mise en production : voir la liste de contrôle en fin de document.
+8. Applications Client et Pro sur Android et iOS après validation du web. Les PWA ne sont pas des versions publiées sur les stores.
+
+La recherche par rayon de 5, 10 ou 30 km, les SMS, le push, les réseaux
+sociaux et la publicité nécessitent un cadrage distinct.
 
 ## Priorité 1 — Espace professionnel mobile
 
@@ -27,19 +86,7 @@ annulations. La ventilation nette déduit les annulations à leur date et
 classe notamment les cartes cadeaux émises dans « Divers ». Il s’agit de
 ventes de caisse, pas d’un chiffre d’affaires fiscal.
 
-## Lots suivants
-
-| Références | Socle existant et fonctions restant à intégrer | Estimation |
-| --- | --- | ---: |
-| 3–8 · Caisse | La vente, les tickets en attente et le journal existent. Ajouter une vue Règlements distincte, le suivi du fond de caisse, dépôts, retraits et remises en banque, les échéances et les impayés. | 4–7 j |
-| 9–23, 72–81 et PDF · Rapports | La synthèse des ventes et le CSV du journal existent. Ajouter rapports par prestation, produit et collaborateur, marges, périodes comparées, taux de retour et d’occupation, journal des annulations, statut non-présenté. Après le résumé Statistiques. | 6–10 j |
-| 24–28, 52–56 · Réglages caisse | L’émission et l’utilisation de cartes cadeaux en salon existent. Ajouter remises, fidélité, cures, moyens de paiement personnalisés, vues et exports des cartes expirées et des transactions. | 6–10 j |
-| 29–32, 51 · Stocks | Le stock, le seuil bas, les mouvements et le CSV existent. Ajouter fournisseurs, commandes et réceptions, stock maximum, inventaires physiques et rapprochement, catégories et opérations en masse. | 4–7 j |
-| 33–46, 82 · Clients | La recherche, la fiche, l’historique et les notes existent. Ajouter fusion des doublons, gestion des fiches supprimées, champs configurables, avis clients et modération, dépenses et fréquence de visite. | 6–10 j |
-| 47–50 · Paramètres Agenda | Prestations, équipe et visibilité des détails existent. Ajouter affectation par collaborateur, ordre, duplication, modification des tarifs en masse avec historique, couleurs et ordre d’affichage. Contenu de marque à cadrer avec les partenaires. | 4–7 j hors partenaires |
-| 57–68 · Établissement | La fiche, le descriptif et les photos modérés, les horaires et fermetures existent. Ajouter recadrage et téléchargement des photos, lien CGV du salon, horaires exceptionnels partiels, jours fériés, ouverture de réservation distincte de la publication, délais et fréquence des créneaux, liste d’attente. | 5–9 j |
-| 61, 69–71 et menus Admin · Exploitation | E-mails transactionnels, campagnes et abonnements super-admin existent. Ajouter préférences de notification, cloche mobile, comptes employés et révocation des sessions, paiements et factures côté pro. SMS/push, Google/Meta, site dédié et publicité à cadrer séparément. | 6–10 j hors services externes |
-| 83–84 · Accueil | Préserver la grande image PC, la FAQ sous le premier écran et les raccourcis métiers sous la recherche. « Offrir » n’a pas de parcours public actif ; voir le lot en attente. | Non chiffré |
+## Détail des lots intégrés et migrations
 
 Les premiers sous-lots de caisse sont publiés : **Règlements**
 est distinct du journal et exportable par période et mode ; les annulations

@@ -55,7 +55,7 @@ export default function StaffAbsences({ csrfToken }) {
     <p>Enregistrez leurs absences sur une ou plusieurs journées. Les nouvelles réservations seront bloquées pour le collaborateur concerné ; les rendez-vous confirmés doivent être gérés dans l’agenda avant l’ajout.</p>
     <p className="field-hint">Les motifs restent privés. Une absence n’annule jamais un rendez-vous. La période peut aller jusqu’à un an à l’avance.</p>
     {notice && <p className={`form-message form-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>}
-    {data && data.staff.length === 0 && <p>Aucun collaborateur. Ajoutez-en d’abord dans Admin → Collaborateurs.</p>}
+    {data && data.staff.length === 0 && <p>Aucun collaborateur. Ajoutez-en d’abord dans Réglages → Collaborateurs.</p>}
     {data?.staff.length > 0 && <form className="auth-form staff-absence-form" onSubmit={(event) => {
       event.preventDefault();
       change("add");

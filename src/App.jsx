@@ -1,5 +1,5 @@
 import { Link, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { algerianWilayas, beautyCategories, getWilayaName, isWilayaCode } from "./data/algerian-wilayas.js";
 import { Appointments, DirectoryResults, SalonPage } from "./Booking.jsx";
 import ProfessionalSpace from "./Professional.jsx";
@@ -128,13 +128,9 @@ function HomePage() {
   );
 }
 
-function SearchResults() {
-  const { search, hash, key } = useLocation();
+function SearchResults({ directoryPosition }) {
+  const { search, key } = useLocation();
   const navigate = useNavigate();
-  useEffect(() => {
-    if (hash === "#categories") document.getElementById("categories")?.scrollIntoView();
-    else window.scrollTo({ top: 0, behavior: "instant" });
-  }, [search, hash]);
   const params = new URLSearchParams(search);
   const query = (params.get("q") || "").trim().slice(0, 100);
   const requestedWilaya = params.get("wilaya") || "";
@@ -213,7 +209,7 @@ function SearchResults() {
               <Link key={value} aria-current={(category?.[0] || "") === value ? "true" : undefined} to={categoryLink(value)}>{label}</Link>
             )}
           </nav>
-          <DirectoryResults search={search} requestKey={key} />
+          <DirectoryResults key={key} position={directoryPosition} />
         </section>
       </main>
       <Footer />
@@ -263,6 +259,7 @@ function isSafeClientReturn(value) {
 }
 
 function AuthPage({ professional = false, commercial = false, superAdmin = false, onAuthenticated }) {
+  const { state } = useLocation();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [mode, setMode] = useState(
@@ -344,7 +341,7 @@ function AuthPage({ professional = false, commercial = false, superAdmin = false
         } else {
           const returnTo = searchParams.get("retour") || "";
           const safeReturn = isSafeClientReturn(returnTo);
-          if (isClient && safeReturn) navigate(returnTo, { state: { resumedBooking: true } });
+          if (isClient && safeReturn) navigate(returnTo, { state: { resumedBooking: true, directory: state?.directory } });
           else navigate(isClient ? "/espace-client" : "/espace-professionnel");
         }
         return;
@@ -1243,10 +1240,11 @@ function ClientAccount() {
 }
 
 export default function App() {
+  const directoryPosition = useRef(null);
   return (
     <Routes>
       <Route path="/" element={<HomePage />} />
-      <Route path="/recherche" element={<SearchResults />} />
+      <Route path="/recherche" element={<SearchResults directoryPosition={directoryPosition} />} />
       <Route path="/salons/:salonId" element={<SalonPage />} />
       <Route path="/professionnels" element={<AuthPage professional />} />
       <Route path="/compte" element={<AuthPage />} />

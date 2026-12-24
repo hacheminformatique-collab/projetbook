@@ -9,10 +9,9 @@ base MySQL/MariaDB résident sur le même hébergement cPanel.
 Le [cahier des charges BOOKILI](CAHIER_DES_CHARGES.md) sert de plan de suivi
 pour les écarts relevés dans les références PC et mobiles.
 
-Feuille de route mise à jour le 21 novembre 2026. Les estimations initiales
-restent indicatives : les recalculer après la comparaison aux maquettes et la
-recette sur l'hébergement réel. Un parcours fonctionnel déjà implémenté peut
-encore nécessiter une validation ou des ajustements visuels.
+Feuille de route mise à jour le 24 décembre 2026. La comparaison des captures
+2 à 87 et du PDF est consignée dans le cahier des charges. Les fichiers de
+référence ne sont pas distribués avec le site.
 
 ### Déjà réalisé
 
@@ -20,7 +19,7 @@ encore nécessiter une validation ou des ajustements visuels.
   administration, ainsi que les parcours de réservation, d'agenda, de caisse,
   de gestion client, de stock, de cartes cadeaux et d'abonnements. Les tests
   décrits plus bas couvrent une partie importante de ces parcours ; la recette
-  complète et la comparaison aux maquettes restent à faire.
+  complète sur l’hébergement et sur appareils réels reste à faire.
 - Les campagnes disposent de l'aperçu et de la confirmation d'audience, de
   reprises après rechargement, d'une protection contre les créations en double
   et de filtres d'historique par recherche, statut et période.
@@ -32,9 +31,8 @@ encore nécessiter une validation ou des ajustements visuels.
 
 ### Priorités restantes
 
-1. Reprendre les ZIP de référence, comparer les écrans et parcours à
-   l'implémentation, puis décider ensemble des écarts indispensables au
-   lancement. Les ZIP ne sont pas présents dans le dépôt.
+1. Poursuivre les lots du cahier des charges, en commençant par les parcours
+   de réservation, d’agenda et de gestion des fiches clients.
 2. Faire la recette préproduction sur cPanel : sauvegarde et vérification de
    restauration, migrations manquantes seulement, téléversement de `dist/`,
    contrôle CLI, HTTPS, courriels, tâches cron et parcours de bout en bout.
@@ -292,10 +290,13 @@ Un appareil ayant déjà installé BOOKILI peut conserver son ancienne icône ;
 la réinstallation du raccourci peut être nécessaire.
 
 Sur téléphone, l’agenda occupe l’espace disponible entre son en-tête et la
-navigation inférieure. Le sélecteur affiche un collaborateur à la fois, sans
-défilement horizontal. Le bouton Menu donne accès au calendrier et aux autres
-rubriques ; Options affiche l’échelle et l’actualisation. La vue multi-colonnes
-et la vue semaine restent disponibles sur grand écran.
+navigation inférieure. Le sélecteur affiche un collaborateur par défaut,
+plusieurs ou toute l’équipe avec défilement horizontal. **Clients** dans
+l’en-tête ouvre directement le fichier, également accessible par **Réglages**.
+**Menu** donne accès au calendrier et aux autres rubriques ; **Options**
+affiche l’échelle et l’actualisation. La vue semaine reste réservée au PC.
+La date, la sélection d’équipe de chaque format, la vue, l’échelle et l’option
+0–24 h sont conservées entre rubriques tant que l’espace pro reste ouvert.
 
 Sur HTTPS, **📱 Installer l’application** ouvre le guide correspondant :
 **BOOKILI Client** sur l’accueil et dans l’espace client, **BOOKILI Pro** dans
@@ -428,12 +429,12 @@ avec l'enveloppe du formulaire ; la limite MySQL `max_allowed_packet` doit
 
 Après validation commerciale, le professionnel accède à
 `/espace-professionnel` avec quatre onglets : **Agenda**, **Caisse**,
-**Clients** et **Admin**. Dans Admin, il ajoute ses prestations (catégorie,
+**Clients** et **Réglages**. Dans Réglages, il ajoute ses prestations (catégorie,
 durée et tarif en DA), renseigne ses horaires et publie le salon. Un salon
 reste masqué par défaut ; sa publication exige au moins une prestation
 active et un jour d'ouverture. Une prestation peut être modifiée ou masquée
 sans supprimer l'historique.
-Dans **Admin → Salon et horaires**, la liste des étapes indique l’état de
+Dans **Réglages → Salon et horaires**, la liste des étapes indique l’état de
 publication et les prérequis remplis. Enregistrez d’abord vos horaires, puis
 cochez l’ouverture de la réservation en ligne et enregistrez pour publier.
 
@@ -458,6 +459,13 @@ si leur nom ne contient pas le mot recherché. Les résultats
 sont triés par nom par défaut ; le tri par prix croissant utilise ce tarif
 sur l’ensemble des résultats, avant pagination. Les nouveaux
 filtres conservent la catégorie sélectionnée et repartent à la première page.
+Depuis une fiche salon, **Retour à l’annuaire** rétablit les filtres, le tri
+et la page. Tant que l’application reste ouverte, le retour replace aussi
+le focus et le défilement sur le dernier résultat consulté s’il est toujours
+présent. Un lien direct vers un salon revient à l’annuaire sans filtre.
+Dans **Historique**, **Réserver à nouveau** reprend les prestations connues
+et le collaborateur du rendez-vous, sans réutiliser son horaire ni le modifier.
+Le client vérifie les tarifs actuels, choisit un créneau puis confirme.
 Si aucun établissement n’est trouvé, le client peut retirer le filtre de
 ville pour chercher dans la wilaya sélectionnée, puis retirer le filtre de
 wilaya pour chercher dans toute l’Algérie. Le mot-clé, la catégorie et le tri
@@ -466,7 +474,7 @@ sont conservés. La fiche
 disponibilités. Les comptes suspendus et les salons masqués ne sont pas
 réservables.
 
-Dans **Admin → Descriptif établissement**, le professionnel voit la version
+Dans **Réglages → Descriptif établissement**, le professionnel voit la version
 publiée à côté du texte à modifier. Le texte publié ne change qu’après
 validation. **Gestion des photos** permet d’importer jusqu’à quatre photos
 (JPEG, PNG ou WebP, 2 Mo et 8 mégapixels maximum par photo) et de les filtrer
@@ -532,7 +540,7 @@ horaires et les autres réservations. Un déplacement peut chevaucher son ancien
 créneau, mais pas un autre rendez-vous. Les rendez-vous déjà enregistrés en
 caisse ne sont pas déplaçables. La validation serveur reste obligatoire et
 revérifie les durées, tarifs et disponibilités actuels avant enregistrement.
-Dans **Admin → Affichage agenda**, le professionnel peut choisir d’afficher
+Dans **Réglages → Affichage agenda**, le professionnel peut choisir d’afficher
 ou masquer l’horaire, le nom du client, les prestations et la note privée dans
 les blocs, puis activer ou masquer le bouton +. Ces préférences sont propres au
 salon ; la fiche rendez-vous conserve le détail complet. Masquer le bouton +
@@ -593,7 +601,7 @@ comptes ou les rendez-vous d’autres salons.
   modification volontaire de la réservation adopte les caractéristiques
   affichées de la prestation choisie ; un changement de tarif ou de durée
   entre affichage et confirmation oblige à recharger la fiche.
-- Dans **Admin → Prestations**, le catalogue est regroupé par catégorie et
+- Dans **Réglages → Prestations**, le catalogue est regroupé par catégorie et
   indique la durée, le tarif et la visibilité en ligne. Dans **Collaborateurs**,
   la liste indique qui est actif et la fiche permet de régler les horaires et
   les pauses. Sur ordinateur, la fiche s’ouvre à côté de la liste ; sur
@@ -624,7 +632,7 @@ comptes ou les rendez-vous d’autres salons.
 
 ## Produits et stocks professionnels
 
-L'onglet **Caisse → Stocks** permet de créer et modifier des produits
+La rubrique **Caisse → État des stocks** permet de créer et modifier des produits
 (nom, référence facultative, prix unitaire en DA et seuil d'alerte), puis
 d'enregistrer des entrées ou sorties avec un motif obligatoire. Chaque produit
 commence à zéro : l'approvisionnement initial est une entrée de stock.
@@ -654,24 +662,37 @@ affichées dans l’espace professionnel, sans e-mail de stock.
 
 ## Vente et journal de caisse
 
-Dans **Caisse → Vente**, ajoutez des produits et des prestations actifs au
+La caisse utilise les mêmes groupes sur PC (panneau latéral) et mobile
+(**Menu de caisse**) : Encaissement, Transactions, Rapports et Gestion des
+stocks. Les statistiques avec filtre d’équipe sont dans Rapports et aussi
+accessibles depuis la barre mobile.
+
+Dans **Caisse → Nouveau ticket**, ajoutez des produits et des prestations actifs au
 panier, puis indiquez le mode du règlement **déjà reçu**. Le serveur vérifie
 les prix et les quantités. L’enregistrement fige le nom et le prix de chaque
 ligne, et déduit les produits vendus dans la même transaction. Une réservation
 ne crée pas de vente et ne modifie pas les stocks.
 
+Un panier non enregistré reste en mémoire pendant les changements de rubrique
+dans l’espace professionnel. Au retour, **Reprendre le panier** restaure les
+lignes, quantités et mode de règlement sans créer de vente. Ce panier est
+distinct de l’encaissement d’un rendez-vous. La reprise locale ne remplace
+pas **Mettre en attente** : utilisez cette action avant de recharger la page,
+de quitter l’espace professionnel ou de vous déconnecter.
+
 Depuis la fiche d’un rendez-vous dans **Agenda**, le bouton **Encaisser** ouvre
 la caisse avec le client, les prestations, les tarifs et le total du rendez-vous.
 Aucune vente n’est créée avant la confirmation du règlement reçu. Après
 enregistrement, le journal confirme le règlement et affiche le détail de la
-vente à côté des opérations sur ordinateur, et au-dessus sur mobile. Le
+vente à côté des opérations sur ordinateur, et au-dessus sur mobile.
+**Retour à l’agenda** permet de reprendre le planning. Le
 rendez-vous ne propose plus d’encaissement. En cas de réponse serveur incertaine, utilisez
 **Réessayer la même vente** pour conserver la même demande sans doublon.
 Pour un rendez-vous déjà encaissé, **Voir la vente n° …** ouvre directement son
-détail dans **Caisse → Journal**, même si la vente est ancienne ou annulée.
+détail dans **Caisse → Journal de caisse**, même si la vente est ancienne ou annulée.
 Cette consultation ne crée pas de nouveau règlement.
 
-**Caisse → Journal** affiche les ventes et les annulations de la période,
+**Caisse → Journal de caisse** affiche les ventes et les annulations de la période,
 avec un total net et un export CSV. L’annulation intégrale d’une vente est
 motivée, remet les produits en stock, et ajoute une ligne négative datée
 sans effacer la vente initiale. À utiliser seulement si les produits ont
@@ -706,48 +727,8 @@ exacte, sous-dossier compris.
 
 ## Feuille de route
 
-La structure de l’espace professionnel suit les références : nom du salon en
-haut à gauche, quatre onglets dans la barre supérieure et rubriques propres à
-chaque onglet dans le panneau latéral. Sur mobile, les rubriques passent sous
-les onglets. Les archives de référence ne sont pas incluses dans le dépôt.
-
-Premier lot livré : grille journalière complète, colonnes d’équipe, fiche
-rendez-vous, coordonnées client et notes privées par rendez-vous. Le changement
-de créneau, de prestation ou de collaborateur se fait depuis la fiche.
-La conformité visuelle intégrale aux ZIP n’est pas encore acquise : restent
-notamment la création de rendez-vous par le salon, les prestations multiples et
-le passage de la fiche rendez-vous à l’encaissement,
-la refonte détaillée de Caisse, Clients et Admin, puis le parcours client.
-
-| Références | Éléments à reproduire dans BOOKILI |
-| --- | --- |
-| Accueil, nouvelle maquette rose et blanc | Logo texte et menu transparent sur la couverture puis clair au défilement. Recherche par ville + prestation, six raccourcis illustrés et FAQ en accordéon. L’élargissement à la wilaya et les rayons de 5, 10 et 30 km nécessitent un référentiel des villes et la géolocalisation des établissements. Fond gris tant que le super-admin n’a pas chargé une photo sans texte incrusté. |
-| Agenda, capture 2 | Calendrier et filtres d’équipe à gauche, vues jour et semaine, échelle de 15 min à 2 h et horloge en heure algérienne. La grille affiche les horaires d’ouverture par défaut ; les rendez-vous hors de ces horaires restent visibles. La fiche donne accès aux dix dernières notes de rendez-vous passés dans le même salon. |
-| Caisse, captures 3–32 et tableau de bord PDF | Encaissement, tickets et règlements, stocks et cartes cadeaux, vues comptables par période, indicateurs de visites et de ventes en DA. Les modes de paiement et les états fiscaux des exemples ne sont pas importés tels quels. |
-| Clients, captures 33–46 | Fichier client, listes et filtres, historique, vues de suivi et avis ; fiche accessible depuis le rendez-vous. |
-| Admin, captures 47–82 | Paramètres du salon, de l’équipe, des prestations et de la réservation en ligne, médias, notifications et tableaux de suivi. |
-
-1. Valider sur une base de test les migrations et les parcours de réservation,
-   caisse, cartes cadeaux, abonnements, exports et campagnes avant mise en production.
-2. Reprendre intégralement les deux ZIP de référence, écran par écran :
-   accueil, interface professionnelle et parcours client associé. Inventorier
-   les fonctionnalités, les écarts visuels et les interactions à reproduire
-   sur ordinateur et mobile avant de redessiner les écrans. La fidélité de la
-   refonte et la fluidité de l’agenda sont des critères de livraison.
-3. Rendre l’agenda directement visible dans l’espace professionnel : journée
-   complète, créneaux libres et occupés distincts et colonnes par collaborateur.
-   Permettre de déplacer un rendez-vous vers un créneau compatible et de
-   modifier sa prestation. Revérifier tarif, durée et disponibilité au moment
-   de l’enregistrement ; conserver le rendez-vous initial en cas de conflit.
-   Côté client, rendre les disponibilités visuelles et faciliter la réservation
-   et la modification sur mobile.
-4. Ouvrir une fiche au clic sur un rendez-vous, avec le détail de la prestation,
-   sa durée, son prix et des notes internes visibles uniquement par le
-   professionnel du salon concerné. Le nom et le prénom ouvrent la fiche du
-   client et ses informations utiles à la prise en charge. Les notes ne sont
-   ni affichées au client ni intégrées aux e-mails.
-5. Valider les parcours interactifs et la fidélité aux captures avant diffusion,
-   puis documenter la sauvegarde, les migrations et le déploiement cPanel.
+Le [comparatif par numéro de capture et l’ordre des travaux](CAHIER_DES_CHARGES.md)
+centralisent les écarts, les décisions en attente et les critères de recette.
 
 ## État du projet
 

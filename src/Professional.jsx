@@ -13,7 +13,7 @@ import { InstallLink } from "./PwaInstall.jsx";
 import { algerianDate, apiRequest, priceLabel, serviceCategories, weekDays } from "./api-client.js";
 import { algerianWilayas } from "./data/algerian-wilayas.js";
 
-const workspaceTabs = [["agenda", "Agenda"], ["caisse", "Caisse"], ["clients", "Clients"], ["admin", "Admin"]];
+const workspaceTabs = [["agenda", "Agenda"], ["caisse", "Caisse"], ["clients", "Clients"], ["admin", "Réglages"]];
 const mobileTabs = [
   ["agenda", "Agenda", "▦"], ["caisse", "Caisse", "▤"],
   ["stats", "Statistiques", "↗"], ["admin", "Réglages", "⚙"],
@@ -34,6 +34,12 @@ export default function ProfessionalSpace() {
   const [view, setView] = useState(workspaceViews.agenda[0][0]);
   const [agendaDate, setAgendaDate] = useState(algerianDate);
   const [agendaFilters, setAgendaFilters] = useState(null);
+  const [agendaPreferences, setAgendaPreferences] = useState({
+    view: "day", scale: 30, fullDay: false, hiddenStaff: [], mobileStaff: null,
+  });
+  const [cashMenu, setCashMenu] = useState(null);
+  const [cashDraft, setCashDraft] = useState(null);
+  const [cashBusy, setCashBusy] = useState(false);
   const [cashAppointment, setCashAppointment] = useState(null);
   const [cashSaleId, setCashSaleId] = useState(null);
   const [error, setError] = useState("");
@@ -69,13 +75,21 @@ export default function ProfessionalSpace() {
   function openTab(value) {
     if (value !== tab) {
       setCashSaleId(null);
+      setCashAppointment(null);
       setTab(value);
       setView(workspaceViews[value][0][0]);
     }
     setMobileMenu(value === "admin");
   }
 
-  const mobileTab = tab === "clients" ? "admin" : tab;
+  function openCheckout(appointment, saleId) {
+    setCashAppointment(appointment);
+    setCashSaleId(saleId);
+    setTab("caisse");
+    setView("cash");
+    setMobileMenu(false);
+  }
+
   return (
     <div className={`pro-workspace${view === "planning" ? " pro-planning" : ""}${mobileMenu ? " pro-menu-open" : ""}`}>
       <header className="pro-topbar">
@@ -84,19 +98,20 @@ export default function ProfessionalSpace() {
         </Link>
         {configuration && <nav className="pro-tabs" aria-label="Espace professionnel">
           {workspaceTabs.map(([value, name]) => (
-            <button key={value} type="button" aria-current={tab === value || (tab === "stats" && value === "caisse") ? "page" : undefined} onClick={() => openTab(value)}>{name}</button>
+            <button key={value} type="button" disabled={cashBusy} aria-current={tab === value || (tab === "stats" && value === "caisse") ? "page" : undefined} onClick={() => openTab(value)}>{name}</button>
           ))}
         </nav>}
         {configuration && <nav className="pro-mobile-tabs" aria-label="Navigation professionnelle mobile">
           {mobileTabs.map(([value, name, icon]) => (
-            <button key={value} type="button" aria-current={mobileTab === value ? "page" : undefined} onClick={() => openTab(value)}>
+            <button key={value} type="button" disabled={cashBusy} aria-current={tab === value ? "page" : undefined} onClick={() => openTab(value)}>
               <span aria-hidden="true">{icon}</span>{name}
             </button>
           ))}
         </nav>}
         <div className="pro-session">
-          <button className="pro-mobile-menu" type="button" aria-expanded={mobileMenu} aria-controls="pro-sidebar" onClick={() => setMobileMenu(!mobileMenu)}>Menu</button>
-          {session && <button type="button" onClick={logout}>Se déconnecter</button>}
+          {configuration && <button className="pro-client-shortcut" type="button" disabled={cashBusy} aria-current={tab === "clients" ? "page" : undefined} onClick={() => openTab("clients")}>Clients</button>}
+          {configuration && <button className="pro-mobile-menu" type="button" aria-expanded={mobileMenu} aria-controls="pro-sidebar" onClick={() => setMobileMenu(!mobileMenu)}>Menu</button>}
+          {session && <button type="button" disabled={cashBusy} onClick={logout}>Se déconnecter</button>}
         </div>
       </header>
       <div className="pro-layout">
@@ -105,12 +120,12 @@ export default function ProfessionalSpace() {
             <AgendaCalendar key={agendaDate.slice(0, 7)} date={agendaDate} onChange={setAgendaDate} />
             <div className="agenda-sidebar-filters" ref={setAgendaFilters} />
           </>}
-          <nav aria-label={`Rubriques ${workspaceTabs.find(([value]) => value === tab)?.[1] ?? "Statistiques"}`}>
+          {view === "cash" ? <div ref={setCashMenu} /> : <nav aria-label={`Rubriques ${workspaceTabs.find(([value]) => value === tab)?.[1] ?? "Statistiques"}`}>
             {workspaceViews[tab].map(([value, label]) => (
               <button key={value} type="button" aria-current={view === value ? "page" : undefined} onClick={() => { setView(value); setMobileMenu(false); }}>{label}</button>
             ))}
             {tab === "admin" && <button className="pro-mobile-clients" type="button" onClick={() => openTab("clients")}>Fichier clients</button>}
-          </nav>
+          </nav>}
           {Number(configuration.salon.is_public)
             ? <Link className="pro-public-link" to={`/salons/${configuration.salon.id}`}>Voir ma page publique</Link>
             : <p className="pro-public-link">Salon non publié</p>}
@@ -121,20 +136,15 @@ export default function ProfessionalSpace() {
           {!configuration && !error && <p role="status">Chargement de votre espace…</p>}
           {configuration && <>
             <h1 className={view === "planning" ? "visually-hidden" : undefined}>{workspaceViews[tab].find(([value]) => value === view)[1]}</h1>
-            {view === "planning" && <ProfessionalAgenda csrfToken={session.csrfToken} date={agendaDate} setDate={setAgendaDate} filtersTarget={agendaFilters} onCheckout={(appointment) => {
-              setCashAppointment(appointment);
-              setCashSaleId(null);
-              setTab("caisse");
-              setView("cash");
-            }} onViewSale={(saleId) => {
-              setCashAppointment(null);
-              setCashSaleId(saleId);
-              setTab("caisse");
-              setView("cash");
-            }} />}
+            {view === "planning" && <ProfessionalAgenda csrfToken={session.csrfToken} date={agendaDate} setDate={setAgendaDate}
+              preferences={agendaPreferences} onPreferences={(changes) => setAgendaPreferences((current) => ({ ...current, ...changes }))}
+              filtersTarget={agendaFilters} onCheckout={(appointment) => openCheckout(appointment, null)}
+              onViewSale={(saleId) => openCheckout(null, saleId)} />}
             {view === "closures" && <ClosureSettings csrfToken={session.csrfToken} />}
             {view === "staff-absences" && <StaffAbsences csrfToken={session.csrfToken} />}
-            {view === "cash" && <CashRegister csrfToken={session.csrfToken} appointment={cashAppointment} initialSaleId={cashSaleId} onAppointmentHandled={() => setCashAppointment(null)} />}
+            {view === "cash" && <CashRegister csrfToken={session.csrfToken} appointment={cashAppointment} initialSaleId={cashSaleId}
+              menuTarget={cashMenu} draft={cashDraft} setDraft={setCashDraft} busy={cashBusy} setBusy={setCashBusy}
+              onAppointmentHandled={() => setCashAppointment(null)} onReturnToAgenda={() => openTab("agenda")} />}
             {view === "stats" && <CashOverview statistics />}
             {view === "directory" && <ProfessionalClients csrfToken={session.csrfToken} />}
             {view === "services" && <ServiceSettings csrfToken={session.csrfToken} />}

@@ -377,7 +377,8 @@ try {
       } else if (url.pathname.endsWith("/api/professional-cash.php")) {
         if (options?.method === "POST") {
           window.cashRequests.push(JSON.parse(options.body));
-          if (window.cashRequests.length === 1) {
+          if (window.cashRequests.length === 1 || window.failNextCash) {
+            window.failNextCash = false;
             return new Response(JSON.stringify({ error: "Réponse temporairement indisponible." }), {
               status: 503, headers: { "Content-Type": "application/json" },
             });
@@ -419,7 +420,7 @@ try {
             data.breakdown = { services_dzd: assigned ? 1000 : 0, products_dzd: 0, other_dzd: 0 };
           }
         } else if (url.searchParams.get("view") === "catalog") {
-          data = { items: [], hasMore: false };
+          data = { items: [{ id: 3, name: "Shampooing", price_dzd: 750, quantity: 5 }], hasMore: false };
         } else if (url.searchParams.get("view") === "sale") {
           if (window.saleLookupFails) {
             return new Response(JSON.stringify({ error: "Vente introuvable." }), {
@@ -675,7 +676,7 @@ try {
   await evaluate("window.agendaPauses = false; Array.from(document.querySelectorAll('.agenda-toolbar button')).find(b => b.textContent === 'Actualiser').click()");
   await waitFor("document.querySelectorAll('.agenda-slot-pause').length === 0");
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await evaluate("Array.from(document.querySelectorAll('.pro-tabs button')).find(b => b.textContent === 'Admin').click()");
+  await evaluate("Array.from(document.querySelectorAll('.pro-tabs button')).find(b => b.textContent === 'Réglages').click()");
   await evaluate("document.querySelector('.pro-mobile-menu').click()");
   await evaluate("Array.from(document.querySelectorAll('.pro-sidebar nav button')).find(b => b.textContent === 'Collaborateurs').click()");
   await waitFor("document.querySelector('.pro-panel h2')?.textContent === 'Collaborateurs'");
@@ -828,6 +829,17 @@ try {
   await toggleTeam("Toute l’équipe");
   await waitFor("document.querySelectorAll('.agenda-day-column').length === 2");
   assert.match(await evaluate("document.querySelector('.agenda-grid-team').textContent"), /Lina.*Absent/);
+  await evaluate(`document.querySelector('.agenda-team-dialog header button').click();
+    const scale = document.querySelector('.agenda-toolbar select');
+    scale.value = '15';
+    scale.dispatchEvent(new Event('change', { bubbles: true }))`);
+  await evaluate("document.querySelector('.pro-client-shortcut').click()");
+  await waitFor("!!document.querySelector('.client-directory-row')");
+  await evaluate("document.querySelector('.pro-mobile-tabs button').click()");
+  await waitFor("document.querySelectorAll('.agenda-day-column').length === 2");
+  assert.equal(await evaluate("document.querySelector('.agenda-toolbar select').value"), "15");
+  await evaluate("document.querySelector('.agenda-team-trigger').click()");
+  await waitFor("document.querySelector('.agenda-team-dialog').open");
   await toggleTeam("Sonia");
   await waitFor("!!document.querySelector('.agenda-day-column-absent')");
   assert.equal(await evaluate("document.querySelectorAll('.agenda-slot-free').length"), 0);
@@ -877,6 +889,25 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await evaluate("void document.querySelector('.client-directory-profile-bar button').click()");
   assert.equal(await evaluate("document.activeElement.textContent"), "Ouvrir la fiche");
+  const mobileTab = (index) => evaluate(`document.querySelectorAll('.pro-mobile-tabs button')[${index}].click()`);
+  await mobileTab(1);
+  await waitFor("!!document.querySelector('.cash-mobile-nav[open] .cash-menu-group button')");
+  await evaluate("document.querySelector('.cash-mobile-nav button').click()");
+  await waitFor("!!document.querySelector('.pro-panel .service-list button')");
+  await evaluate("document.querySelector('.pro-panel .service-list button').click()");
+  await evaluate(`(() => {
+    const quantity = document.querySelector('.pro-panel input[type=number]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(quantity, '2');
+    quantity.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await mobileTab(0);
+  await waitFor("!!document.querySelector('.agenda-booking')");
+  await mobileTab(1);
+  await waitFor("document.querySelector('.cash-resume')?.textContent.includes('2 × Shampooing')");
+  assert.equal(await evaluate("document.querySelector('.cash-mobile-nav').open"), false);
+  await evaluate("document.querySelector('.cash-resume .auth-submit').click()");
+  await waitFor("document.querySelector('.pro-panel input[type=number]')?.value === '2'");
+  assert.match(await evaluate("document.querySelector('.pro-panel .auth-form').textContent"), /Total : 1.?500 DA/);
   await evaluate("Array.from(document.querySelectorAll('.pro-tabs button')).find(b => b.textContent === 'Agenda').click()");
   await waitFor("!!document.querySelector('.agenda-booking')");
   await evaluate("document.querySelector('.agenda-booking').click()");
@@ -891,7 +922,9 @@ try {
     return summary.getBoundingClientRect().top === payment.getBoundingClientRect().top;
   })()`), true, "the desktop checkout shows the total next to the payment");
   assert.equal(await evaluate("window.cashRequests.length"), 0, "opening checkout must not record a sale");
-  assert.equal(await evaluate("Array.from(document.querySelectorAll('.workspace-tabs button')).find(b => b.textContent === 'Tickets en attente').disabled"), true);
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('.cash-desktop-nav button')).find(b => b.textContent === 'Tickets en attente').disabled"), true);
+  assert.equal(await evaluate("document.querySelectorAll('.pro-sidebar .cash-menu-group').length"), 4);
+  assert.equal(await evaluate("document.querySelector('.cash-desktop-nav').getBoundingClientRect().right <= document.querySelector('.pro-panel').getBoundingClientRect().left"), true);
   await evaluate("document.querySelector('.pro-panel .auth-form button[type=submit]').click()");
   await waitFor("document.querySelector('.pro-panel [role=alert]')?.textContent.includes('temporairement indisponible')");
   assert.match(await evaluate("document.querySelector('.pro-panel .auth-form button[type=submit]').textContent"), /Réessayer la même vente/);
@@ -919,7 +952,14 @@ try {
   assert.equal(cashRequests[0].paymentMethod, "cash");
   assert.ok(cashRequests[0].requestKey);
   assert.deepEqual(cashRequests[0].lines, [{ kind: "service", id: 1, quantity: 1, expectedPrice: 1000 }]);
-  await evaluate("Array.from(document.querySelectorAll('.pro-tabs button')).find(b => b.textContent === 'Agenda').click()");
+  await evaluate("document.querySelector('.cash-result button').click()");
+  await waitFor("!!document.querySelector('.agenda-booking')");
+  await mobileTab(1);
+  await waitFor("document.querySelector('.cash-resume')?.textContent.includes('2 × Shampooing')");
+  await evaluate("document.querySelector('.cash-resume .auth-submit').click()");
+  await waitFor("!!document.querySelector('.pro-panel .form-fieldset button')");
+  await evaluate("document.querySelector('.pro-panel .form-fieldset button').click()");
+  await mobileTab(0);
   await waitFor("!!document.querySelector('.agenda-booking')");
   await evaluate("document.querySelector('.agenda-booking').click()");
   await waitFor("!!document.querySelector('.agenda-detail')");
@@ -927,7 +967,7 @@ try {
   assert.match(await evaluate("document.querySelector('.agenda-detail').textContent"), /possède déjà une vente/);
   await evaluate("Array.from(document.querySelectorAll('.agenda-detail button')).find(b => b.textContent === 'Voir la vente n° 21').click()");
   await waitFor("document.querySelector('.appointment-card h3')?.textContent === 'Détail de la vente n° 21'");
-  assert.equal(await evaluate("document.querySelector('.workspace-tabs [aria-current=page]').textContent"), "Journal");
+  assert.equal(await evaluate("document.querySelector('.cash-desktop-nav [aria-current=page]').textContent"), "Journal de caisse");
   await waitFor("document.querySelector('.appointment-card')?.textContent.includes('Coupe')");
   assert.equal(await evaluate("!!document.querySelector('.cash-recorded')"), false, "consultation does not announce a new payment");
   assert.equal(await evaluate("window.cashRequests.length"), 2, "consulting a linked sale must not record a payment");
@@ -953,7 +993,8 @@ try {
   await evaluate("Array.from(document.querySelectorAll('.pro-tabs button')).find(b => b.textContent === 'Agenda').click()");
   await waitFor("!!document.querySelector('.agenda-booking')");
   await evaluate("Array.from(document.querySelectorAll('.pro-tabs button')).find(b => b.textContent === 'Caisse').click()");
-  await waitFor("document.querySelector('.workspace-tabs [aria-current=page]')?.textContent === 'Vente'");
+  await waitFor("document.querySelector('.cash-desktop-nav [aria-current=page]')?.textContent === 'Nouveau ticket'");
+  assert.equal(await evaluate("document.querySelector('.cash-resume')"), null);
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await waitFor("!!document.querySelector('.cash-mobile-nav[open] nav')?.getClientRects().length");
   assert.equal(await evaluate("Array.from(document.querySelectorAll('.cash-mobile-nav p')).filter(p => p.textContent.endsWith('(bientôt disponible)') && !p.querySelector('a,button')).length"), 4);
@@ -979,7 +1020,7 @@ try {
     select.value = 'expired';
     select.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  await waitFor("document.querySelector('.pro-panel a[href*=cards-csv]')?.href.includes('status=expired') && document.querySelector('.pro-panel .service-row')?.textContent.includes('Expirée')");
+  await waitFor("document.querySelector('.pro-panel a[href*=cards-csv]')?.href.includes('status=expired') && document.querySelector('.pro-panel > section .service-row')?.textContent.includes('Expirée')");
   await openMobileCash("Fond de caisse");
   await waitFor("document.querySelector('.cash-drawer form h3')?.textContent.includes('fond d’ouverture')");
   const submitDrawer = (amount, note) => evaluate(`(() => {
@@ -1017,7 +1058,7 @@ try {
   await waitFor("document.querySelector('.cash-reports table')?.textContent.includes('13/10/2026 – 31/10/2026') && document.querySelector('.cash-reports a')?.href.includes('view=comparison-csv')");
   assert.match(await evaluate("document.querySelector('.cash-reports tbody').textContent"), /\+300 DA/);
   await openMobileCash("État des stocks");
-  await waitFor("document.querySelector('.pro-panel .service-row')?.textContent.includes('Maximum : 5')");
+  await waitFor("document.querySelector('.pro-panel > section .service-row')?.textContent.includes('Maximum : 5')");
   await evaluate(`(() => {
     const input = document.querySelector('.pro-panel input[name=category]');
     input.value = 'Soins';
@@ -1084,6 +1125,35 @@ try {
   assert.deepEqual(await evaluate("window.stockBatch.items"), [
     { productId: 1, quantity: 0, stockVersion: "19" }, { productId: 2, quantity: 3, stockVersion: "20" },
   ]);
+  await openMobileCash("Nouveau ticket");
+  await evaluate("document.querySelector('.pro-panel .service-list button').click()");
+  await waitFor("!!document.querySelector('.pro-panel .auth-form select')");
+  await evaluate(`(() => {
+    const method = document.querySelector('.pro-panel .auth-form select');
+    method.value = 'card';
+    method.dispatchEvent(new Event('change', { bubbles: true }));
+    window.failNextCash = true;
+  })()`);
+  await evaluate("document.querySelector('.pro-panel .auth-form button[type=submit]').click()");
+  await waitFor("document.querySelector('.pro-panel [role=alert]')?.textContent.includes('temporairement indisponible')");
+  await mobileTab(0);
+  await waitFor("!!document.querySelector('.agenda-booking')");
+  await mobileTab(1);
+  await waitFor("document.querySelector('.cash-resume [role=alert]')?.textContent.includes('incertain')");
+  await evaluate("document.querySelector('.cash-resume .auth-submit').click()");
+  await waitFor("document.querySelector('.pro-panel .auth-form select')?.value === 'card'");
+  assert.equal(await evaluate("window.cashRequests.length"), 3, "resuming never submits a payment");
+  await evaluate("document.querySelector('.pro-panel .auth-form button[type=submit]').click()");
+  await waitFor("!!document.querySelector('.cash-recorded')");
+  const [failedSale, retriedSale] = await evaluate("window.cashRequests.slice(2)");
+  assert.deepEqual(failedSale, retriedSale);
+  assert.equal(retriedSale.paymentMethod, "card");
+  assert.equal(retriedSale.appointmentId, undefined);
+  await mobileTab(0);
+  await waitFor("!!document.querySelector('.agenda-booking')");
+  await mobileTab(1);
+  await waitFor("document.querySelector('.cash-mobile-nav').open && !!document.querySelector('.pro-panel .service-list button')");
+  assert.equal(await evaluate("document.querySelector('.cash-resume')"), null, "a paid basket must not be offered again");
   console.log("Agenda keyboard, mobile, rescheduling and checkout checks passed.");
 
   await send("Page.navigate", { url: `${origin}/masalledereception/recherche?q=Coupe&ville=S%C3%A9tif&wilaya=19&categorie=coiffeur&page=2` });
@@ -1166,15 +1236,36 @@ try {
   }
   console.log("Algerian city suggestions passed.");
 
+  const directoryUrl = `${origin}/masalledereception/recherche?q=coiffure&ville=Ghazaouet&wilaya=13&tri=prix&categorie=coiffeur&page=2#categories`;
+  await send("Page.navigate", { url: directoryUrl });
+  for (const back of ["document.querySelector('.booking-content .results-back').click()", "history.back()"]) {
+    await waitFor("!!document.querySelector('.salon-grid a')");
+    const top = await evaluate("window.scrollTo({top: 320, behavior: 'instant'}); window.scrollY");
+    assert.ok(top > 0);
+    await evaluate("document.querySelector('.salon-grid a').click()");
+    await waitFor("!!document.querySelector('.booking-content h1')");
+    await evaluate(back);
+    await waitFor("document.activeElement.matches('.salon-grid a')");
+    assert.equal(await evaluate("location.href"), directoryUrl);
+    assert.equal(await evaluate("window.scrollY"), top);
+    assert.equal(await evaluate("document.querySelectorAll('.results-filters').length"), 1);
+    assert.deepEqual(await filterValues(), { q: "coiffure", ville: "Ghazaouet", wilaya: "13", tri: "prix" });
+  }
+
   await send("Page.navigate", { url: `${origin}/masalledereception/salons/1` });
   await waitFor("document.querySelector('.booking-content h1')?.textContent === 'Salon test'");
+  assert.equal(await evaluate("document.querySelector('.booking-content .results-back').pathname"), "/masalledereception/recherche");
+  const stepLabel = () => evaluate("document.querySelector('.booking-steps [aria-current=step]').textContent");
+  assert.equal(await stepLabel(), "1. Prestation");
   await evaluate("document.querySelector('.booking-content input[name=bookingService][value=\"1\"]').click()");
   await waitFor("document.querySelectorAll('.booking-time-option').length === 4");
+  assert.equal(await stepLabel(), "2. Horaire");
   assert.equal(await evaluate("document.querySelector('.booking-time-picker legend').textContent"), "Horaire · 4 créneaux disponibles");
   assert.equal(await evaluate("document.querySelector('.booking-time-options').scrollWidth <= document.querySelector('.booking-time-options').clientWidth"), true);
   assert.equal(await evaluate("document.querySelector('.booking-content button[type=submit]').disabled"), true);
   await evaluate("Array.from(document.querySelectorAll('.booking-time-option input')).find(input => input.value === '10:30').click()");
   assert.equal(await evaluate("document.querySelector('.booking-time-option input[value=\"10:30\"]').checked"), true);
+  assert.equal(await stepLabel(), "3. Confirmation");
   assert.equal(await evaluate("document.querySelector('.booking-content button[type=submit]').disabled"), false);
   assert.equal(await evaluate("document.querySelector('.booking-time-selected span').textContent"), "10:30");
   assert.match(await evaluate("document.querySelector('.booking-summary').textContent"), /1.?000 DA.*Paiement sur place/);
@@ -1465,6 +1556,9 @@ try {
   })()`);
   await waitFor("document.querySelectorAll('.appointment-list .appointment-card').length === 1");
   assert.match(await evaluate("document.querySelector('.appointment-preview').textContent"), /Passé/);
+  const repeat = new URL(await evaluate("document.querySelector('.appointment-preview .appointment-repeat').href"));
+  assert.equal(repeat.pathname, "/masalledereception/salons/1");
+  assert.deepEqual(Object.fromEntries(repeat.searchParams), { serviceIds: "1,2" });
   await evaluate("document.querySelector('.appointment-open').click()");
   await waitFor("!!document.querySelector('.appointment-detail:not([hidden])')");
   assert.equal(await evaluate("document.querySelectorAll('.appointment-detail-actions button').length"), 0, "past appointments do not offer calendar downloads");

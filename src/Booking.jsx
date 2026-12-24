@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { apiRequest, apiUrl, algerianDate, appointmentDate, priceLabel, weekDays } from "./api-client.js";
 import { createBookingCalendarEvent } from "./lib/booking-calendar.js";
 import { validAppointmentPrice, validAppointmentServiceDetails, validAppointmentVersion, validServiceDetails } from "./lib/appointment-services.js";
 import { getWilayaName } from "./data/algerian-wilayas.js";
 
-export function DirectoryResults({ search, requestKey }) {
+export function DirectoryResults({ position }) {
+  const { search, hash, key, state } = useLocation();
+  const grid = useRef(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const params = new URLSearchParams(search);
@@ -22,15 +24,28 @@ export function DirectoryResults({ search, requestKey }) {
     next.set("page", String(page));
     return `/recherche?${next}`;
   };
+  useLayoutEffect(() => {
+    const saved = position.current;
+    if (saved && (saved.key === key || saved.key === state?.directoryKey)) {
+      // Attendre les cartes : la page de chargement est trop courte pour restaurer le défilement.
+      if (!result && !error) return;
+      const link = grid.current.querySelector(`[data-salon-id="${CSS.escape(saved.salonId)}"]`);
+      if (link) {
+        link.focus({ preventScroll: true });
+        window.scrollTo({ top: saved.top, behavior: "instant" });
+        return;
+      } else if (result || error) return;
+    }
+    if (hash === "#categories") document.getElementById("categories")?.scrollIntoView({ behavior: "instant" });
+    else window.scrollTo({ top: 0, behavior: "instant" });
+  }, [error, hash, key, position, result, state]);
   useEffect(() => {
     const controller = new AbortController();
-    setResult(null);
-    setError("");
     apiRequest(`salons.php${search}`, { signal: controller.signal })
       .then((data) => { if (!controller.signal.aborted) setResult(data); })
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); });
     return () => controller.abort();
-  }, [search, requestKey]);
+  }, [search]);
   return (
     <>
       {error && <p className="form-message form-error" role="alert">{error}</p>}
@@ -46,21 +61,23 @@ export function DirectoryResults({ search, requestKey }) {
           </Link>}
         </div>
       )}
-      <div className="salon-grid">
+      <div className="salon-grid" ref={grid}>
         {result?.salons.map((salon) => (
           <article className="client-card" key={salon.id}>
-            <div className="salon-presentation-image">
-              {salon.presentation_photo_id && <img
+            {salon.presentation_photo_id && <div className="salon-presentation-image">
+              <img
                 src={apiUrl(`salon-photo.php?id=${encodeURIComponent(salon.presentation_photo_id)}`)}
                 alt={`Présentation de ${salon.name}`}
                 loading="lazy"
-              />}
-            </div>
+              />
+            </div>}
             <p className="eyebrow">{getWilayaName(salon.wilaya_code)}</p>
             <h2>{salon.name}</h2>
             <p>{salon.address}, {salon.city}</p>
             <p>À partir de {priceLabel(salon.from_price)}</p>
-            <Link className="back-link" to={`/salons/${salon.id}`}>Voir les prestations</Link>
+            <Link className="back-link" to={`/salons/${salon.id}`} data-salon-id={salon.id}
+              state={{ directory: { key, search, hash } }}
+              onClick={() => { position.current = { key, top: window.scrollY, salonId: salon.id }; }}>Voir les prestations</Link>
           </article>
         ))}
       </div>
@@ -75,6 +92,7 @@ export function DirectoryResults({ search, requestKey }) {
 export function SalonPage() {
   const { salonId } = useParams();
   const { state } = useLocation();
+  const directory = state?.directory;
   const [params] = useSearchParams();
   const appointmentId = params.get("appointmentId");
   const requestedDate = params.get("date") || "";
@@ -91,6 +109,9 @@ export function SalonPage() {
   const [result, setResult] = useState(null);
   const [session, setSession] = useState(null);
   const [error, setError] = useState("");
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [salonId]);
   useEffect(() => {
     const controller = new AbortController();
     setResult(null);
@@ -109,7 +130,8 @@ export function SalonPage() {
         <Link className="admin-nav-link" to="/espace-client">Mon compte</Link>
       </header>
       <div className="client-content booking-content">
-        <Link className="results-back" to="/recherche">← Retour à l’annuaire</Link>
+        <Link className="results-back" to={{ pathname: "/recherche", search: directory?.search, hash: directory?.hash }}
+          state={{ directoryKey: directory?.key }} replace={!!directory}>← Retour à l’annuaire</Link>
         {error && <p className="form-message form-error" role="alert">{error}</p>}
         {!result && !error && <p>Chargement de l’établissement…</p>}
         {result && (
@@ -223,6 +245,7 @@ function CalendarDownloadButton({ details }) {
 }
 
 function BookingForm({ salonId, salonName, salonAddress, services, session, appointmentId, resumedBooking, bookingMessage, initialSelection }) {
+  const { state } = useLocation();
   const [serviceIds, setServiceIds] = useState(initialSelection.serviceIds);
   const [staffId, setStaffId] = useState(initialSelection.staffId);
   const [staffMembers, setStaffMembers] = useState([]);
@@ -255,6 +278,7 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
   const client = session?.authenticated && session.account?.role === "client";
   const canConfirm = client && selected && slots.includes(time) && (!staffMembers.length || selectedStaff)
     && !loading && !saving && !slotError && (!appointmentId || (initialSelection.appointmentVersion && !stale));
+  const step = !selected ? 1 : slots.includes(time) ? 3 : 2;
   const reviewing = resumedBooking && restoredTime && !reviewDismissed && client && selected && slots.includes(time)
     && (!staffMembers.length || selectedStaff) && !loading && !slotError;
   const returnParams = new URLSearchParams();
@@ -379,6 +403,11 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
   }
   return (
     <>
+      <ol className="booking-steps" aria-label="Étapes de la réservation">
+        {["Prestation", "Horaire", "Confirmation"].map((label, index) => (
+          <li key={label} aria-current={step === index + 1 ? "step" : undefined}>{index + 1}. {label}</li>
+        ))}
+      </ol>
       {notice && <p className={`form-message form-${notice.kind}`} role="alert">{notice.text}</p>}
       {appointmentId && (!initialSelection.appointmentVersion || stale) && <p className="form-message form-error" role="alert">
         Retournez à <Link className="inline-link" to="/espace-client">vos rendez-vous</Link> et ouvrez à nouveau le rendez-vous avant de le modifier.
@@ -419,7 +448,7 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
         {loading && <p role="status">Recherche des créneaux…</p>}
         {slotError && <p className="form-message form-error" role="alert">{slotError}</p>}
         {timeRestoreNotice && <p className="field-hint" role="status">{timeRestoreNotice}</p>}
-        {!loading && serviceKey && !slotError && slots.length === 0 && <p>Aucun créneau disponible ce jour. Choisissez une autre date.</p>}
+        {!loading && serviceKey && date && !slotError && (!staffMembers.length || staffId) && slots.length === 0 && <p>Aucun créneau disponible ce jour. Choisissez une autre date.</p>}
         {slots.length > 0 && <fieldset className="booking-time-picker" disabled={saving || loading}>
           <legend>Horaire · {slots.length} créneaux disponibles</legend>
           <div className="booking-time-options">
@@ -458,7 +487,7 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
         <div className="booking-actions">
           {client ? <button className="auth-submit" disabled={!canConfirm} type="submit">{saving ? "Enregistrement…" : appointmentId ? "Confirmer la modification" : "Confirmer le rendez-vous"}</button> : (
             <>
-              <Link className="auth-submit inline-link booking-primary-link" to={`/compte?retour=${encodeURIComponent(returnTo)}`}>Connexion ou inscription pour continuer</Link>
+              <Link className="auth-submit inline-link booking-primary-link" to={`/compte?retour=${encodeURIComponent(returnTo)}`} state={{ directory: state?.directory }}>Connexion ou inscription pour continuer</Link>
               {time && <p className="field-hint">Vos choix seront conservés si le créneau est toujours disponible.</p>}
             </>
           )}
@@ -551,8 +580,8 @@ export function Appointments({ csrfToken, professional = false }) {
     }
     finally { setWorking(false); }
   }
-  function modificationLink(appointment, hasDetails) {
-    const params = new URLSearchParams({
+  function bookingLink(appointment, { hasDetails, repeat = false }) {
+    const params = new URLSearchParams(repeat ? {} : {
       appointmentId: appointment.id,
       date: appointment.starts_at.slice(0, 10),
       version: String(appointment.version),
@@ -601,6 +630,8 @@ export function Appointments({ csrfToken, professional = false }) {
           const cancelled = appointment.status === "cancelled";
           const noShow = appointment.status === "no_show";
           const past = !professional && filter === "past";
+          const repeatLink = past && hasDetails && <Link className="admin-nav-link appointment-repeat"
+            to={bookingLink(appointment, { hasDetails, repeat: true })}>Réserver à nouveau</Link>;
           const status = <span className={`application-status ${cancelled || noShow ? "status-rejected" : past ? "appointment-status-past" : "status-approved"}`}>{cancelled ? "Annulé" : noShow ? "Non présenté" : past ? "Passé" : "Confirmé"}</span>;
           const durationLabel = Number.isSafeInteger(duration) && duration > 0 ? `${duration} min` : "Durée indisponible";
           return (
@@ -617,6 +648,7 @@ export function Appointments({ csrfToken, professional = false }) {
                     focusDetail.current = true;
                     setOpenId(appointment.id);
                   }}>Voir le détail</button>
+                {repeatLink}
               </div>}
               <div className="appointment-detail" hidden={!professional && !expanded}>
               {professional ? <>
@@ -639,7 +671,8 @@ export function Appointments({ csrfToken, professional = false }) {
               {editable && stale && <p className="form-message form-error" role="alert">Actualisez la liste avant de continuer.</p>}
               {professional && <p>{appointment.first_name} {appointment.last_name} · <a className="inline-link" href={`tel:${appointment.client_phone}`}>{appointment.client_phone}</a></p>}
               {(!professional || editable) && <div className={professional ? "review-buttons" : "booking-actions appointment-detail-actions"}>
-                {!professional && editable && hasVersion && !stale && <Link className="auth-submit booking-primary-link admin-nav-link" to={modificationLink(appointment, hasDetails)}>Modifier le rendez-vous</Link>}
+                {repeatLink}
+                {!professional && editable && hasVersion && !stale && <Link className="auth-submit booking-primary-link admin-nav-link" to={bookingLink(appointment, { hasDetails })}>Modifier le rendez-vous</Link>}
                 {!professional && editable && <CalendarDownloadButton details={{
                   appointmentId: appointment.id, salonId: appointment.salon_id, salonName: appointment.salon_name,
                   salonAddress: `${appointment.address}, ${appointment.city}`, serviceName: appointment.service_name,

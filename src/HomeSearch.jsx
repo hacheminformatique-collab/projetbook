@@ -46,17 +46,20 @@ export default function HomeSearch() {
       event.preventDefault();
       navigate(searchLink(null, true));
     }}>
-      <div className="search-field location-field">
-        <Icon name="location" />
-        <CommuneSearchInput label="Ville en Algérie" value={location} placeholder="Votre ville"
-          onChange={(value) => { setLocation(value); setSelectedCity(null); }}
-          onSelect={(city) => { setLocation(city.name); setSelectedCity(city); }} />
-      </div>
       <label className="search-field service-field">
         <Icon name="search" />
-        <span className="visually-hidden">Nom du salon ou de la prestation</span>
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Coiffure, esthétique, barber, ongles…" maxLength={100} />
+        <span className="search-entry">Salon ou prestation
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Coiffure, esthétique, ongles…" maxLength={100} />
+        </span>
       </label>
+      <div className="search-field location-field">
+        <Icon name="location" />
+        <div className="search-entry">Ville en Algérie
+          <CommuneSearchInput label="Ville en Algérie" value={location} placeholder="Votre ville"
+            onChange={(value) => { setLocation(value); setSelectedCity(null); }}
+            onSelect={(city) => { setLocation(city.name); setSelectedCity(city); }} />
+        </div>
+      </div>
       <button className="search-button" type="submit">Rechercher</button>
     </form>
     <nav className="hero-shortcuts" aria-label="Rechercher par catégorie">

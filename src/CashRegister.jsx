@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { algerianDate, apiRequest, apiUrl, appointmentDate, priceLabel } from "./api-client.js";
 import Inventory from "./Inventory.jsx";
 
@@ -25,14 +26,15 @@ function Feedback({ notice }) {
   return <p className={`form-message form-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>;
 }
 
-export default function CashRegister({ csrfToken, appointment = null, initialSaleId = null, onAppointmentHandled }) {
+export default function CashRegister({ csrfToken, appointment, initialSaleId, onAppointmentHandled, onReturnToAgenda,
+  menuTarget, draft, setDraft, busy, setBusy }) {
   const [view, setView] = useState(initialSaleId !== null ? "journal" : "sale");
   const [revision, setRevision] = useState(0);
-  const [busy, setBusy] = useState(false);
   const [saleId, setSaleId] = useState(initialSaleId);
   const [recorded, setRecorded] = useState(null);
   const [activeTicket, setActiveTicket] = useState(null);
-  const [mobileMenu, setMobileMenu] = useState(!appointment && initialSaleId === null);
+  const [offerDraft, setOfferDraft] = useState(!!draft);
+  const [mobileMenu, setMobileMenu] = useState(!appointment && !draft && initialSaleId === null);
   const refresh = () => setRevision((value) => value + 1);
   function canOpen(value) {
     return !(busy && view !== value) && !(appointment && value === "tickets");
@@ -41,29 +43,41 @@ export default function CashRegister({ csrfToken, appointment = null, initialSal
     if (value !== "journal") setRecorded(null);
     setView(value);
   }
-  const mobileGroups = [
-    ["Encaissement", [["sale", "Nouveau ticket"], ["tickets", "Tickets en attente"]]],
+  function recordedSale(result) {
+    setSaleId(result.saleId);
+    setRecorded(result);
+    setActiveTicket(null);
+    refresh();
+    setView("journal");
+    if (appointment) onAppointmentHandled();
+    else setDraft(null);
+  }
+  const groups = [
+    ["Encaissement", [["sale", appointment ? "Encaisser le rendez-vous" : draft ? "Panier en cours" : "Nouveau ticket"], ["tickets", "Tickets en attente"]]],
     ["Transactions", [["journal", "Journal de caisse"], ["payments", "Règlements"], ["drawer", "Fond de caisse"], ["gift-cards", "Cartes cadeaux en salon"]]],
-    ["Rapports", [["reports", "Rapports de caisse"]]],
+    ["Rapports", [["overview", "Synthèse"], ["statistics", "Statistiques"], ["reports", "Rapports de caisse"]]],
     ["Gestion des stocks", [["inventory", "État des stocks"]]],
   ];
+  function menuGroups(mobile) {
+    return groups.map(([name, links]) => <section className="cash-menu-group" key={name}>
+      <h2>{name}</h2>
+      {links.map(([value, label]) => <button key={value} type="button" disabled={!canOpen(value)} aria-current={view === value ? "page" : undefined} onClick={(event) => {
+        if (mobile) {
+          event.currentTarget.closest("details").querySelector("summary").focus();
+          setMobileMenu(false);
+        }
+        open(value);
+      }}>{label}</button>)}
+    </section>);
+  }
   return <>
-    <nav className="workspace-tabs cash-desktop-nav" aria-label="Caisse professionnelle">
-      {[["sale", "Vente"], ["tickets", "Tickets en attente"], ["overview", "Synthèse"], ["gift-cards", "Cartes cadeaux"], ["journal", "Journal"], ["payments", "Règlements"], ["drawer", "Fond de caisse"], ["reports", "Rapports"], ["inventory", "Stocks"]].map(([value, name]) =>
-        <button key={value} type="button" disabled={!canOpen(value)} aria-current={view === value ? "page" : undefined} onClick={() => open(value)}>{name}</button>
-      )}
-    </nav>
+    {menuTarget && createPortal(<nav className="cash-desktop-nav" aria-label="Caisse professionnelle">
+      {menuGroups(false)}
+    </nav>, menuTarget)}
     <details className="cash-mobile-nav" open={mobileMenu} onToggle={(event) => setMobileMenu(event.currentTarget.open)}>
       <summary>Menu de caisse</summary>
       <nav aria-label="Rubriques de caisse">
-        {mobileGroups.map(([name, links]) => <section className="cash-menu-group" key={name}>
-          <h2>{name}</h2>
-          {links.map(([value, label]) => <button key={value} type="button" disabled={!canOpen(value)} aria-current={view === value ? "page" : undefined} onClick={(event) => {
-            event.currentTarget.closest("details").querySelector("summary").focus();
-            setMobileMenu(false);
-            open(value);
-          }}>{label}</button>)}
-        </section>)}
+        {menuGroups(true)}
         <section className="cash-menu-group">
           <h2>Paiements à venir</h2>
           <p>Tap to Pay sur iPhone (bientôt disponible)</p>
@@ -74,22 +88,33 @@ export default function CashRegister({ csrfToken, appointment = null, initialSal
       </nav>
     </details>
     <div hidden={view !== "sale"}>
-      <SaleForm key={`${appointment?.id || "regular"}:${activeTicket?.id || "new"}:${activeTicket?.revision || 0}`} csrfToken={csrfToken} revision={revision} appointment={appointment} ticket={activeTicket} onBusy={setBusy} onTicketSaved={refresh} onRecorded={(result) => {
-        setSaleId(result.saleId);
-        setRecorded(result);
-        setActiveTicket(null);
-        refresh();
-        setView("journal");
-        if (appointment) onAppointmentHandled?.();
-      }} />
+      {!appointment && offerDraft && draft ? <section className="client-card cash-resume">
+        <h2>Panier en cours</h2>
+        <p>{draft.cart.map((line) => `${line.quantity || "?"} × ${line.name}`).join(" · ")}</p>
+        {draft.pending || draft.ticketRequest
+          ? <p className="form-message form-error" role="alert">Enregistrement incertain. Vérifiez le journal ou les tickets en attente avant d’abandonner. Reprenez le panier pour réessayer la même demande.</p>
+          : <p>Ce panier est conservé tant que cet espace reste ouvert. Mettez-le en attente avant de recharger la page ou de vous déconnecter.</p>}
+        <div className="cash-ticket-actions">
+          <button className="auth-submit" type="button" onClick={() => setOfferDraft(false)}>Reprendre le panier</button>
+          <button className="admin-nav-link" type="button" onClick={() => {
+            if (window.confirm("Abandonner les modifications non enregistrées de ce panier ?")) {
+              setDraft(null);
+              setOfferDraft(false);
+            }
+          }}>Abandonner le panier</button>
+        </div>
+      </section> : <SaleForm key={`${appointment?.id || "regular"}:${activeTicket?.id || "new"}:${activeTicket?.revision || 0}`} csrfToken={csrfToken} revision={revision}
+        appointment={appointment} ticket={activeTicket} draft={appointment ? null : draft} setDraft={setDraft}
+        onBusy={setBusy} onTicketSaved={refresh} onRecorded={recordedSale} />}
     </div>
-    {view === "tickets" && !appointment && <PendingTickets csrfToken={csrfToken} revision={revision} onBusy={setBusy} onChanged={refresh} onResume={(ticket) => {
+    {view === "tickets" && !appointment && <PendingTickets csrfToken={csrfToken} revision={revision} draft={draft} onBusy={setBusy} onChanged={refresh} onResume={(ticket) => {
       setActiveTicket(ticket);
       setView("sale");
     }} />}
     {view === "overview" && <CashOverview revision={revision} />}
+    {view === "statistics" && <CashOverview revision={revision} statistics />}
     {view === "gift-cards" && <GiftCards csrfToken={csrfToken} onBusy={setBusy} onRecorded={refresh} />}
-    {view === "journal" && <Journal csrfToken={csrfToken} saleId={saleId} recorded={recorded} onSelect={setSaleId} revision={revision} onChanged={refresh} onBusy={setBusy} busy={busy} />}
+    {view === "journal" && <Journal csrfToken={csrfToken} saleId={saleId} recorded={recorded} onReturnToAgenda={onReturnToAgenda} onSelect={setSaleId} revision={revision} onChanged={refresh} onBusy={setBusy} busy={busy} />}
     {view === "payments" && <Payments revision={revision} onSelect={(id) => { setSaleId(id); open("journal"); }} />}
     {view === "drawer" && <CashDrawer csrfToken={csrfToken} onBusy={setBusy} />}
     {view === "reports" && <CashReports revision={revision} onSelect={(id) => { setSaleId(id); open("journal"); }} />}
@@ -97,7 +122,7 @@ export default function CashRegister({ csrfToken, appointment = null, initialSal
   </>;
 }
 
-function PendingTickets({ csrfToken, revision, onBusy, onChanged, onResume }) {
+function PendingTickets({ csrfToken, revision, draft, onBusy, onChanged, onResume }) {
   const { data, error } = useCashData("view=tickets", revision);
   const [busyTicket, setBusyTicket] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -142,6 +167,7 @@ function PendingTickets({ csrfToken, revision, onBusy, onChanged, onResume }) {
   return <section className="client-card">
     <h2>Tickets en attente</h2>
     <p>Les tickets sont enregistrés pour être repris ultérieurement. Le stock n’est ajusté qu’au moment de l’encaissement.</p>
+    {draft && <p role="status">Mettez en attente ou videz le panier en cours avant de reprendre un autre ticket.</p>}
     <Feedback notice={notice} />
     {error && <Feedback notice={{ kind: "error", text: error }} />}
     {!data && !error && <p role="status">Chargement des tickets…</p>}
@@ -152,8 +178,8 @@ function PendingTickets({ csrfToken, revision, onBusy, onChanged, onResume }) {
           Mis à jour le {appointmentDate(ticket.updated_at)}
         </span>
         <div className="cash-ticket-actions">
-          <button className="admin-nav-link" type="button" disabled={busyTicket !== null} onClick={() => resume(ticket.id)}>{busyTicket === ticket.id ? "Chargement…" : "Reprendre"}</button>
-          <button className="admin-nav-link" type="button" disabled={busyTicket !== null} onClick={() => cancel(ticket)}>Abandonner</button>
+          <button className="admin-nav-link" type="button" disabled={busyTicket !== null || !!draft} onClick={() => resume(ticket.id)}>{busyTicket === ticket.id ? "Chargement…" : "Reprendre"}</button>
+          <button className="admin-nav-link" type="button" disabled={busyTicket !== null || Number(draft?.savedTicket?.id) === Number(ticket.id)} onClick={() => cancel(ticket)}>Abandonner</button>
         </div>
       </article>)}
     </div>
@@ -272,31 +298,35 @@ export function CashOverview({ revision = 0, statistics = false }) {
   </section>;
 }
 
-function SaleForm({ csrfToken, revision, appointment, ticket, onBusy, onTicketSaved, onRecorded }) {
+function SaleForm({ csrfToken, revision, appointment, ticket, draft, setDraft, onBusy, onTicketSaved, onRecorded }) {
   const [kind, setKind] = useState("product");
   const [search, setSearch] = useState("");
-  const [cart, setCart] = useState(() => ticket
+  const [cart, setCart] = useState(() => draft?.cart ?? (ticket
     ? ticket.lines.map((item) => ({
       kind: item.item_kind, id: Number(item.item_id), name: item.item_name,
       quantity: Number(item.quantity), expectedPrice: Number(item.unit_price_dzd),
     }))
     : appointment?.services.map((item) => ({
       kind: "service", id: Number(item.id), name: item.name, quantity: 1, expectedPrice: Number(item.price_dzd),
-    })) || []);
-  const [savedTicket, setSavedTicket] = useState(ticket ? { id: Number(ticket.id), revision: Number(ticket.revision) } : null);
-  const [paymentMethod, setPayment] = useState("cash");
+    })) || []));
+  const [savedTicket, setSavedTicket] = useState(draft?.savedTicket ?? (ticket ? { id: Number(ticket.id), revision: Number(ticket.revision) } : null));
+  const [paymentMethod, setPayment] = useState(draft?.paymentMethod ?? "cash");
   const [giftCardCode, setGiftCardCode] = useState("");
   const [notice, setNotice] = useState(null);
-  const [pending, setPending] = useState(null);
-  const [ticketRequest, setTicketRequest] = useState(null);
+  const [pending, setPending] = useState(draft?.pending ?? null);
+  const [ticketRequest, setTicketRequest] = useState(draft?.ticketRequest ?? null);
   const [saving, setSaving] = useState(false);
   const [catalogRefresh, setCatalogRefresh] = useState(0);
   const active = useRef(false);
   const { data: catalog, error } = useCashData(appointment ? "" : new URLSearchParams({ view: "catalog", q: search, kind }).toString(), `${revision}:${catalogRefresh}`);
 
+  function editCart(lines, method = paymentMethod) {
+    setCart(lines);
+    setDraft(lines.length ? { cart: lines, savedTicket, paymentMethod: method } : null);
+  }
   function add(item) {
     if (cart.length >= 20 || cart.some((line) => line.kind === kind && String(line.id) === String(item.id))) return;
-    setCart([...cart, { kind, id: item.id, name: item.name, quantity: 1, expectedPrice: Number(item.price_dzd) }]);
+    editCart([...cart, { kind, id: item.id, name: item.name, quantity: 1, expectedPrice: Number(item.price_dzd) }]);
   }
   async function submit(event) {
     event.preventDefault();
@@ -314,13 +344,18 @@ function SaleForm({ csrfToken, revision, appointment, ticket, onBusy, onTicketSa
         lines: cart.map(({ name: _name, ...line }) => line),
       };
       setPending(body);
+      if (!appointment) setDraft({ cart, savedTicket, paymentMethod, pending: body });
       const result = await apiRequest(endpoint, { csrfToken, body });
       setCart([]);
+      setSavedTicket(null);
       setPending(null);
       onRecorded(result);
       setGiftCardCode("");
     } catch (cause) {
-      if (cause.status >= 400 && cause.status < 500) setPending(null);
+      if (cause.status >= 400 && cause.status < 500) {
+        setPending(null);
+        if (!appointment) editCart(cart);
+      }
       setNotice({ kind: "error", text: cause.message });
     } finally {
       active.current = false;
@@ -342,13 +377,18 @@ function SaleForm({ csrfToken, revision, appointment, ticket, onBusy, onTicketSa
         lines: cart.map(({ name: _name, ...line }) => line),
       };
       setTicketRequest(body);
+      setDraft({ cart, savedTicket, paymentMethod, ticketRequest: body });
       const result = await apiRequest(endpoint, { csrfToken, body });
       setSavedTicket({ id: result.ticketId, revision: result.revision });
       setTicketRequest(null);
+      setDraft(null);
       onTicketSaved();
-      setNotice({ kind: "success", text: "Ticket enregistré en attente. Il pourra être repris depuis l’onglet « Tickets en attente »." });
+      setNotice({ kind: "success", text: "Ticket enregistré en attente. Il pourra être repris depuis « Tickets en attente »." });
     } catch (cause) {
-      if (cause.status >= 400 && cause.status < 500) setTicketRequest(null);
+      if (cause.status >= 400 && cause.status < 500) {
+        setTicketRequest(null);
+        editCart(cart);
+      }
       setNotice({ kind: "error", text: cause.message });
     } finally {
       active.current = false;
@@ -358,10 +398,14 @@ function SaleForm({ csrfToken, revision, appointment, ticket, onBusy, onTicketSa
   }
   const total = cart.reduce((sum, line) => sum + line.quantity * line.expectedPrice, 0);
   const paymentFields = <>
-    <label>{appointment && !giftCardCode.trim() ? "Mode de règlement" : "Mode de règlement du complément"}<select value={paymentMethod} onChange={(event) => setPayment(event.target.value)} disabled={saving || !!pending || !!ticketRequest}>
+    <label>{giftCardCode.trim() || pending?.giftCardCode ? "Mode de règlement du complément" : "Mode de règlement"}<select value={paymentMethod} onChange={(event) => {
+      setPayment(event.target.value);
+      if (!appointment) editCart(cart, event.target.value);
+    }} disabled={saving || !!pending || !!ticketRequest}>
       {Object.entries(methods).filter(([key]) => key !== "gift_card").map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select></label>
-    <label>Code carte cadeau (facultatif)<input autoComplete="off" maxLength={35} value={giftCardCode} onChange={(event) => setGiftCardCode(event.target.value.toUpperCase())} placeholder="32 caractères" disabled={saving || !!pending || !!ticketRequest} /></label>
+    {pending?.giftCardCode ? <p>La demande en cours utilise une carte cadeau.</p>
+      : <label>Code carte cadeau (facultatif)<input autoComplete="off" maxLength={35} value={giftCardCode} onChange={(event) => setGiftCardCode(event.target.value.toUpperCase())} placeholder="32 caractères" disabled={saving || !!pending || !!ticketRequest} /></label>}
   </>;
   const retryHint = pending && !saving && <p className="field-hint">La réponse est incertaine. Réessayez la même demande pour éviter un doublon. Vérifiez le journal avant de recréer la vente.</p>;
   const submitButton = <button className="auth-submit" type="submit" disabled={saving || !!ticketRequest || cart.length === 0}>{saving ? "Enregistrement…" : pending ? "Réessayer la même vente" : "Confirmer le règlement reçu"}</button>;
@@ -419,9 +463,9 @@ function SaleForm({ csrfToken, revision, appointment, ticket, onBusy, onTicketSa
           <span>{line.name} · {priceLabel(line.expectedPrice)}</span>
           <label>Quantité<input type="number" min={1} max={100} step={1} required value={line.quantity} onChange={(event) => {
             const value = event.target.value;
-            setCart((items) => items.map((item, position) => position === index ? { ...item, quantity: value === "" ? "" : Number(value) } : item));
+            editCart(cart.map((item, position) => position === index ? { ...item, quantity: value === "" ? "" : Number(value) } : item));
           }} /></label>
-          <button className="admin-nav-link" type="button" onClick={() => setCart((items) => items.filter((_, position) => position !== index))}>Retirer</button>
+          <button className="admin-nav-link" type="button" onClick={() => editCart(cart.filter((_, position) => position !== index))}>Retirer</button>
         </div>)}
       </fieldset>
       {paymentFields}
@@ -735,7 +779,7 @@ function Payments({ revision, onSelect }) {
   </section>;
 }
 
-function Journal({ csrfToken, saleId, recorded, onSelect, revision, onChanged, onBusy, busy }) {
+function Journal({ csrfToken, saleId, recorded, onReturnToAgenda, onSelect, revision, onChanged, onBusy, busy }) {
   const [dates, setDates] = useState(() => ({ from: algerianDate(), to: algerianDate() }));
   const [page, setPage] = useState(1);
   const { data, error } = useCashData(new URLSearchParams({ ...dates, page }).toString(), revision);
@@ -744,7 +788,10 @@ function Journal({ csrfToken, saleId, recorded, onSelect, revision, onChanged, o
     if (saleId !== null) detailHeading.current?.focus();
   }, [saleId]);
   return <section className="client-card cash-journal">
-    {recorded && <p className="form-message form-success cash-recorded" role="status"><strong>Règlement enregistré</strong> · Vente n° {recorded.saleId}{recorded.totalDzd != null && ` · ${priceLabel(recorded.totalDzd)}`}</p>}
+    {recorded && <div className="cash-result">
+      <p className="form-message form-success cash-recorded" role="status"><strong>Règlement enregistré</strong> · Vente n° {recorded.saleId}{recorded.totalDzd != null && ` · ${priceLabel(recorded.totalDzd)}`}</p>
+      <button className="admin-nav-link" type="button" disabled={busy} onClick={onReturnToAgenda}>Retour à l’agenda</button>
+    </div>}
     <h2>Journal de caisse</h2>
     <form className="booking-toolbar" onSubmit={(event) => {
       event.preventDefault();

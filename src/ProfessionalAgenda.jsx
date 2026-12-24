@@ -459,22 +459,18 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
   </div>;
 }
 
-export default function ProfessionalAgenda({ csrfToken, date, setDate, filtersTarget, onCheckout, onViewSale }) {
+export default function ProfessionalAgenda({ csrfToken, date, setDate, preferences, onPreferences, filtersTarget, onCheckout, onViewSale }) {
   const [response, setResponse] = useState(null);
-  const [view, setView] = useState("day");
-  const [scale, setScale] = useState(30);
-  const [fullDay, setFullDay] = useState(false);
+  const { view, scale, fullDay, hiddenStaff, mobileStaff } = preferences;
   const [now, setNow] = useState(() => new Date());
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState(null);
   const [dropTarget, setDropTarget] = useState("");
   const [dragged, setDragged] = useState(null);
-  const [hiddenStaff, setHiddenStaff] = useState([]);
   const [createSlot, setCreateSlot] = useState(null);
   const [focusedSlots, setFocusedSlots] = useState({});
   const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 760px)").matches);
-  const [mobileStaff, setMobileStaff] = useState(null);
   const teamDialog = useRef(null);
   const teamTrigger = useRef(null);
   const [mobileOptions, setMobileOptions] = useState(false);
@@ -538,8 +534,8 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, filtersTa
   const filters = days && <fieldset className="agenda-filters"><legend>Collaborateurs</legend>
     <label><input type="checkbox" checked={visible.length === people.length} ref={(input) => { if (input) input.indeterminate = visible.length > 0 && visible.length < people.length; }}
       onChange={(event) => {
-        if (mobile) setMobileStaff(event.target.checked ? "all" : []);
-        else setHiddenStaff(event.target.checked ? [] : people.map((member) => String(member.id)));
+        if (mobile) onPreferences({ mobileStaff: event.target.checked ? "all" : [] });
+        else onPreferences({ hiddenStaff: event.target.checked ? [] : people.map((member) => String(member.id)) });
       }} /> Toute l’équipe</label>
     {people.map((member) => <label key={member.id}>
       <input type="checkbox" checked={visibleStaffIds.has(String(member.id))} onChange={(event) => {
@@ -547,8 +543,8 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, filtersTa
         const checked = event.target.checked;
         if (mobile) {
           const ids = mobileStaffIds === "all" ? people.map((person) => String(person.id)) : mobileStaffIds;
-          setMobileStaff(checked ? [...ids, id] : ids.filter((value) => value !== id));
-        } else setHiddenStaff((ids) => checked ? ids.filter((value) => value !== id) : [...ids, id]);
+          onPreferences({ mobileStaff: checked ? [...ids, id] : ids.filter((value) => value !== id) });
+        } else onPreferences({ hiddenStaff: checked ? hiddenStaff.filter((value) => value !== id) : [...hiddenStaff, id] });
       }} /> {member.name}{member.id && !Number(member.is_active) ? " (inactif)" : ""}
     </label>)}
   </fieldset>;
@@ -562,7 +558,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, filtersTa
     if (nextDate && nextDate !== date) setDate(nextDate);
     else setRevision((value) => value + 1);
   }
-  const fullDayOption = <label className="agenda-full-day"><input type="checkbox" checked={fullDay} onChange={(event) => setFullDay(event.target.checked)} /> Afficher de 0 h à 24 h</label>;
+  const fullDayOption = <label className="agenda-full-day"><input type="checkbox" checked={fullDay} onChange={(event) => onPreferences({ fullDay: event.target.checked })} /> Afficher de 0 h à 24 h</label>;
   const canAdd = days && displaySettings.showAddButton;
   return <div className={`pro-agenda${dragged ? " agenda-dragging" : ""}`}>
     <div className="agenda-mobile-heading">
@@ -585,11 +581,11 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, filtersTa
       {!mobile && <>
         <span className="agenda-toolbar-date">{view === "day" ? shortDay.format(utcDate(date)) : `Semaine ${weekNumber(monday)}`}</span>
         <div className="agenda-views" role="group" aria-label="Vue du planning">
-          <button className="admin-nav-link agenda-view" type="button" aria-pressed={view === "day"} onClick={() => { setSelected(null); setView("day"); }}>Jour</button>
-          <button className="admin-nav-link agenda-view" type="button" aria-pressed={view === "week"} onClick={() => { setSelected(null); setView("week"); }}>Semaine</button>
+          <button className="admin-nav-link agenda-view" type="button" aria-pressed={view === "day"} onClick={() => { setSelected(null); onPreferences({ view: "day" }); }}>Jour</button>
+          <button className="admin-nav-link agenda-view" type="button" aria-pressed={view === "week"} onClick={() => { setSelected(null); onPreferences({ view: "week" }); }}>Semaine</button>
         </div>
       </>}
-      <label><span className={mobile ? undefined : "visually-hidden"}>Échelle</span><select value={scale} onChange={(event) => setScale(Number(event.target.value))}>
+      <label><span className={mobile ? undefined : "visually-hidden"}>Échelle</span><select value={scale} onChange={(event) => onPreferences({ scale: Number(event.target.value) })}>
         <option value={15}>15 min</option><option value={30}>30 min</option><option value={60}>1 h</option><option value={120}>2 h</option>
       </select></label>
       {!mobile && <details className="agenda-desktop-options">
@@ -622,7 +618,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, filtersTa
           : mobile ? "44px minmax(0, 1fr)" : `64px repeat(${columns.length}, minmax(${view === "day" ? 180 : 142}px, 1fr))` }}>
         <div className="agenda-corner">Heure</div>
         {columns.map(({ day, member }) => <div className="agenda-column-title" key={`${day.date}:${member.id}`}>
-          {effectiveView === "week" && <button type="button" onClick={() => { navigateDate(day.date); setView("day"); }}>{shortDay.format(utcDate(day.date))}</button>}
+          {effectiveView === "week" && <button type="button" onClick={() => { navigateDate(day.date); onPreferences({ view: "day" }); }}>{shortDay.format(utcDate(day.date))}</button>}
           {member.name}{day.closed && <small> · Fermé</small>}
           {member.id && day.staffAbsences?.find((absence) => Number(absence.staff_id) === Number(member.id)) && <small> · Absent</small>}
         </div>)}
