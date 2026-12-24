@@ -632,7 +632,13 @@ try {
             data.breakdown = { services_dzd: assigned ? 1000 : 0, products_dzd: 0, other_dzd: 0 };
           }
         } else if (url.searchParams.get("view") === "catalog") {
-          data = { items: [{ id: 3, name: "Shampooing", price_dzd: 750, quantity: 5 }], hasMore: false };
+          window.cashCatalogQuery = Object.fromEntries(url.searchParams);
+          const items = [
+            { id: 3, name: "Shampooing", price_dzd: 750, quantity: 5, reference: "SH-3" },
+            { id: 1, name: "Baume", price_dzd: 400, quantity: 3, reference: "BA-1" },
+            { id: 2, name: "Huile", price_dzd: 500, quantity: 0, reference: "HU-2" },
+          ];
+          data = { items: items.filter(item => (item.name + " " + item.reference).includes(window.cashCatalogQuery.q)), hasMore: false };
         } else if (url.searchParams.get("view") === "sale") {
           if (window.saleLookupFails) {
             return new Response(JSON.stringify({ error: "Vente introuvable." }), {
@@ -642,14 +648,15 @@ try {
           const saleId = Number(url.searchParams.get("saleId"));
           data = {
             id: saleId, recorded_at: saleId === 20 ? "2026-10-10 10:00:00" : "2026-11-19 10:30:45", payment_method: "cash",
-            total_dzd: 1000, collected_dzd: 1000, gift_card_applied_dzd: 0,
+            total_dzd: saleId === 21 ? 2200 : 1000, collected_dzd: saleId === 21 ? 2200 : 1000, gift_card_applied_dzd: 0,
             voided_at: saleId === 20 ? "2026-11-18 10:00:00" : null,
             void_reason: saleId === 20 ? "Erreur de saisie" : null,
             lines: [{ item_kind: "service", item_id: 1, item_name: "Coupe", quantity: 1, unit_price_dzd: 1000 }],
           };
+          if (saleId === 21) data.lines.push({ item_kind: "product", item_id: 1, item_name: "Baume", quantity: 3, unit_price_dzd: 400 });
         } else {
-          data = { netDzd: 1000, hasMore: false, entries: [{
-            id: 21, event_kind: "sale", amount_dzd: 1000,
+          data = { netDzd: 2200, hasMore: false, entries: [{
+            id: 21, event_kind: "sale", amount_dzd: 2200,
             event_at: "2026-11-19 10:30:45", payment_method: "cash",
           }] };
         }
@@ -1577,6 +1584,51 @@ try {
   await waitFor("document.querySelector('.pro-tabs [aria-current=page]')?.textContent === 'Caisse'");
   await waitFor("document.querySelector('.cash-checkout h2')?.textContent === 'Encaisser le rendez-vous'");
   assert.match(await evaluate("document.querySelector('.cash-checkout').textContent"), /Test Client.*Coupe.*Total du rendez-vous1.?000 DA/);
+  const openProducts = async () => {
+    await evaluate("document.querySelector('.cash-products > button').click()");
+    await waitFor("!!document.querySelector('.cash-product-picker[open] .service-row button')");
+  };
+  const productQuantity = ".cash-products input[type=number]";
+  assert.equal(await evaluate("!!document.querySelector('.cash-checkout .cash-line-list :is(input,button)')"), false);
+  assert.equal(await evaluate("!!document.querySelector('.cash-products input')"), false, "the standalone draft stays separate");
+  await openProducts();
+  assert.equal(await evaluate("document.activeElement.name"), "q");
+  assert.equal(await evaluate("!!document.querySelector('.cash-product-picker select')"), false);
+  assert.equal(await evaluate("document.querySelector('.cash-product-picker .service-row:last-child button').disabled"), true);
+  await key("Escape");
+  await waitFor("!document.querySelector('.cash-product-picker').open && document.activeElement.matches('.cash-products > button')");
+  await openProducts();
+  await setInput(".cash-product-picker input", "BA-1");
+  await key("Enter");
+  await waitFor("document.querySelectorAll('.cash-product-picker .service-row').length === 1");
+  assert.deepEqual(await evaluate("window.cashCatalogQuery"), { view: "catalog", kind: "product", q: "BA-1" });
+  await evaluate("document.querySelector('.cash-product-picker .service-row button').click(); document.querySelector('.cash-products > button').click()");
+  await waitFor("document.querySelectorAll('.cash-product-picker[open] .service-row').length === 3");
+  assert.equal(await evaluate("document.activeElement.matches('.cash-product-picker input') && document.activeElement.value === ''"), true);
+  assert.equal(await evaluate("document.querySelectorAll('.cash-product-picker .service-row button')[1].disabled"), true);
+  await evaluate("document.querySelector('.cash-product-picker .service-row button').click()");
+  await waitFor("document.querySelectorAll('.cash-products input').length === 2");
+  await evaluate("document.querySelector('.cash-products button[aria-label=\"Retirer Shampooing\"]').click()");
+  await setInput(productQuantity, "4");
+  await waitFor("document.querySelector('.cash-products [role=alert]')?.textContent.includes('1 à 3')");
+  assert.equal(await evaluate("document.querySelector('.cash-payment-card button').disabled"), true);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.cash-products .cash-amount strong, .cash-payment-card .cash-amount strong'), el => el.textContent)"), ["—", "—"]);
+  await setInput(productQuantity, "3");
+  await evaluate(`document.querySelector('${productQuantity}').focus()`);
+  await key("Enter");
+  assert.equal(await evaluate("window.cashRequests.length"), 0, "Enter while editing a quantity must not confirm payment");
+  assert.match(await evaluate("document.querySelector('.cash-products').textContent"), /Total produits1.?200 DA/);
+  assert.match(await evaluate("document.querySelector('.cash-payment-card').textContent"), /Total du ticket2.?200 DA/);
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await mobileTab(0);
+  await waitFor("!!document.querySelector('.agenda-booking')");
+  await evaluate("document.querySelector('.agenda-booking').click()");
+  await waitFor("!!document.querySelector('.agenda-cash-button')");
+  await evaluate("document.querySelector('.agenda-cash-button').click()");
+  await waitFor("document.querySelector('.cash-resume')?.textContent.includes('3 × Baume')");
+  await evaluate("document.querySelector('.cash-resume .auth-submit').click()");
+  await waitFor("document.querySelector('.cash-products input')?.value === '3'");
+  assert.match(await evaluate("document.querySelector('.cash-checkout').textContent"), /Total du rendez-vous1.?000 DA.*Total du ticket2.?200 DA/);
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   assert.equal(await evaluate(`(() => {
     const [summary, payment] = document.querySelectorAll('.cash-checkout-card');
@@ -1586,12 +1638,23 @@ try {
   assert.equal(await evaluate("Array.from(document.querySelectorAll('.cash-desktop-nav button')).find(b => b.textContent === 'Tickets en attente').disabled"), true);
   assert.equal(await evaluate("document.querySelectorAll('.pro-sidebar .cash-menu-group').length"), 4);
   assert.equal(await evaluate("document.querySelector('.cash-desktop-nav').getBoundingClientRect().right <= document.querySelector('.pro-panel').getBoundingClientRect().left"), true);
-  await evaluate("document.querySelector('.pro-panel .auth-form button[type=submit]').click()");
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+  await evaluate(`(() => {
+    const confirm = document.querySelector('.cash-payment-card button[type=submit]');
+    const nav = document.querySelector('.pro-mobile-tabs').getBoundingClientRect();
+    window.scrollBy({ top: confirm.getBoundingClientRect().bottom - nav.top + 6, behavior: "instant" });
+    confirm.click();
+  })()`);
   await waitFor("document.querySelector('.pro-panel [role=alert]')?.textContent.includes('temporairement indisponible')");
+  await waitFor("document.querySelector('.cash-payment-card [role=alert]').getBoundingClientRect().bottom <= document.querySelector('.pro-mobile-tabs').getBoundingClientRect().top");
   assert.match(await evaluate("document.querySelector('.pro-panel .auth-form button[type=submit]').textContent"), /Réessayer la même vente/);
+  assert.equal(await evaluate("!!document.querySelector('.cash-products :is(input,button):enabled')"), false, "never edit a sale awaiting retry");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate("document.querySelector('.pro-panel .auth-form button[type=submit]').click()");
   await waitFor("document.querySelector('.appointment-card h3')?.textContent === 'Détail de la vente n° 21'");
   await waitFor("!!document.querySelector('.cash-journal-selected')");
+  await waitFor("document.querySelector('.cash-sale-detail')?.textContent.includes('3 × Baume')");
+  assert.match(await evaluate("document.querySelector('.cash-sale-detail .cash-amount').textContent"), /2.?200 DA/);
   assert.equal(await evaluate("document.querySelector('.cash-recorded').textContent"), "Règlement enregistré · Vente n° 21");
   assert.equal(await evaluate(`(() => {
     const entries = document.querySelector('.cash-journal-entries').getBoundingClientRect();
@@ -1612,7 +1675,10 @@ try {
   assert.equal(cashRequests[0].action, "record");
   assert.equal(cashRequests[0].paymentMethod, "cash");
   assert.ok(cashRequests[0].requestKey);
-  assert.deepEqual(cashRequests[0].lines, [{ kind: "service", id: 1, quantity: 1, expectedPrice: 1000 }]);
+  assert.deepEqual(cashRequests[0].lines, [
+    { kind: "service", id: 1, quantity: 1, expectedPrice: 1000 },
+    { kind: "product", id: 1, quantity: 3, expectedPrice: 400 },
+  ]);
   await evaluate("document.querySelector('.cash-result button').click()");
   await waitFor("!!document.querySelector('.agenda-booking')");
   await mobileTab(1);

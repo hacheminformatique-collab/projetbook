@@ -306,7 +306,93 @@ def main():
     assert rows[1] == [filtered["from"], filtered["to"], "Équipe test"]
     assert ["Prestations nettes (DA)", "0"] in rows
     assert ["Panier moyen brut (DA)", "500,00"] in rows
-    print("Cash checks passed: pending tickets, idempotency, revisions, checkout, stock, journal, gift cards and concurrency.")
+
+    agenda = f"professional-agenda.php?date={tomorrow}"
+    client_id = expect(professional.request(agenda), 200)["appointments"][0]["client_id"]
+    services = expect(professional.request("professional-services.php", {
+        **service_payload, "name": "Soin", "price": 700,
+    }), 200)["services"]
+    soin = next(item["id"] for item in services if item["name"] == "Soin")
+    booking = expect(professional.request("appointments.php", {
+        "action": "book", "staffId": staff, "clientId": client_id, "serviceIds": [service, soin],
+        "date": tomorrow.isoformat(), "time": "11:00", "expectedPrice": 1200, "expectedDuration": 60,
+    }), 201)
+    expect(professional.request("professional-services.php", {
+        **service_payload, "id": service, "price": 800, "name": "Nouveau tarif", "isActive": False,
+    }), 200)
+    expect(professional.request(PRODUCTS, product_payload(id=product, name="Shampooing", price=1300)), 200)
+    serum_data = product_payload(name="Sérum", reference="SER", price=400)
+    serum = expect(professional.request(PRODUCTS, serum_data), 200)["productId"]
+    expect(move(professional, product, 5), 200)
+    expect(move(professional, serum, 2), 200)
+    expect(professional.request(PRODUCTS, {**serum_data, "id": serum, "isActive": False}), 200)
+    reserved = [service_line, {**service_line, "id": soin, "expectedPrice": 700}]
+    shampoo = {**product_line, "expectedPrice": 1300}
+    extra = {**product_line, "id": serum, "expectedPrice": 400, "quantity": 1}
+    mixed = {
+        **sale, "appointmentId": booking["appointmentId"], "requestKey": str(uuid.uuid4()),
+        "giftCardCode": issued["code"], "lines": [*reserved, shampoo, extra],
+    }
+    expect(professional.request(ENDPOINT, mixed), 409)  # Archived product.
+    expect(professional.request(PRODUCTS, {**serum_data, "id": serum}), 200)
+    expect(other.request(ENDPOINT, mixed), 409)
+    expect(professional.request(ENDPOINT, {**mixed, "ticketId": ticket_id, "ticketRevision": 2}), 422)
+    for lines, status in (
+        ([shampoo], 409),
+        ([service_line, shampoo], 409),
+        ([*reserved, {**service_line, "id": 999, "expectedPrice": 0}, shampoo], 409),
+        ([{**service_line, "quantity": 2, "expectedPrice": 250}, reserved[1], shampoo], 409),
+        ([{**service_line, "expectedPrice": 700}, {**reserved[1], "expectedPrice": 500}, extra], 409),
+        ([*reserved, shampoo, shampoo], 422),
+        ([*reserved, product_line], 409),  # Stale product price.
+        ([*reserved, shampoo, {**extra, "quantity": 3}], 409),
+        ([*reserved, {**product_line, "id": own_other_product}], 404),
+    ):
+        expect(professional.request(ENDPOINT, {**mixed, "lines": lines}), status)
+    assert history(professional, product)["product"]["quantity"] == 5
+    assert history(professional, serum)["product"]["quantity"] == 2
+    assert expect(professional.request(ENDPOINT + "?view=cards"), 200)["cards"][0]["balance_dzd"] == 2000
+
+    def settle(session):
+        body = {**mixed, "requestKey": str(uuid.uuid4())}
+        barrier.wait()
+        return body, session.request(ENDPOINT, body)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = list(pool.map(settle, (professional, second_session)))
+    assert sorted(result[0] for _, result in attempts) == [201, 409], attempts
+    request, result = next(attempt for attempt in attempts if attempt[1][0] == 201)
+    receipt = expect(result, 201)
+    assert (receipt["totalDzd"], receipt["giftCardAppliedDzd"], receipt["collectedDzd"]) == (4200, 2000, 2200)
+    assert expect(professional.request(ENDPOINT, {**request, "lines": mixed["lines"][::-1]}), 200) == {
+        "saleId": receipt["saleId"], "duplicate": True,
+    }
+    expect(professional.request(ENDPOINT, {**request, "lines": [*reserved, shampoo]}), 409)
+    assert history(professional, product)["product"]["quantity"] == 3
+    assert history(professional, serum)["product"]["quantity"] == 1
+    detail = expect(professional.request(ENDPOINT + f"?view=sale&saleId={receipt['saleId']}"), 200)
+    assert {(line["item_kind"], line["item_name"], line["quantity"], line["unit_price_dzd"]) for line in detail["lines"]} == {
+        ("service", "Coupe", 1, 500), ("service", "Soin", 1, 700),
+        ("product", "Shampooing", 2, 1300), ("product", "Sérum", 1, 400),
+    }
+    linked = next(row for row in expect(professional.request(agenda), 200)["appointments"] if row["id"] == booking["appointmentId"])
+    assert linked["services"] == booking["services"] and linked["price_dzd"] == 1200 and linked["cash_sale_id"] == receipt["saleId"]
+    assert expect(professional.request(f"{stats}&staff={staff}"), 200)["breakdown"] == {
+        "services_dzd": 1200, "products_dzd": 3000, "other_dzd": 0,
+    }
+    ranking = "professional-client-statistics.php?view=ranking&metric="
+    for metric, amount in (("total", 4200), ("services", 1200), ("products", 3000)):
+        row, = expect(professional.request(ranking + metric), 200)["rows"]
+        assert (row["id"], row["amount"]) == (client_id, amount)
+    undo = {"action": "void", "saleId": receipt["saleId"], "reason": "Retour des produits et annulation"}
+    for duplicate in (False, True):
+        assert expect(professional.request(ENDPOINT, undo), 200)["duplicate"] is duplicate
+    assert history(professional, product)["product"]["quantity"] == 5
+    assert history(professional, serum)["product"]["quantity"] == 2
+    assert expect(professional.request(ENDPOINT + "?view=cards"), 200)["cards"][0]["balance_dzd"] == 2000
+    assert not expect(professional.request(ranking + "products"), 200)["rows"]
+    expect(professional.request(ENDPOINT, mixed), 409)
+    print("Cash checks passed: pending tickets, mixed appointments, stock, journal, client spending, gift cards and concurrency.")
 
 
 if __name__ == "__main__":

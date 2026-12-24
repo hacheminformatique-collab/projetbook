@@ -47,7 +47,7 @@ export default function ProfessionalSpace() {
     view: "day", scale: 30, fullDay: false, hiddenStaff: [], mobileStaff: null,
   });
   const [cashMenu, setCashMenu] = useState(null);
-  const [cashDraft, setCashDraft] = useState(null);
+  const [cashDrafts, setCashDrafts] = useState({});
   const [cashBusy, setCashBusy] = useState(false);
   const [cashAppointment, setCashAppointment] = useState(null);
   const [cashSaleId, setCashSaleId] = useState(null);
@@ -242,7 +242,7 @@ export default function ProfessionalSpace() {
             {view === "closures" && <ClosureSettings csrfToken={session.csrfToken} />}
             {view === "staff-absences" && <StaffAbsences csrfToken={session.csrfToken} />}
             {view === "cash" && <CashRegister csrfToken={session.csrfToken} appointment={cashAppointment} initialSaleId={cashSaleId} directSale={directSale}
-              menuTarget={cashMenu} draft={cashDraft} setDraft={setCashDraft} busy={cashBusy} setBusy={setCashBusy}
+              menuTarget={cashMenu} drafts={cashDrafts} setDrafts={setCashDrafts} busy={cashBusy} setBusy={setCashBusy}
               onAppointmentHandled={() => setCashAppointment(null)} onReturnToAgenda={() => openTab("agenda")} />}
             {view === "stats" && <CashOverview statistics />}
             {view === "directory" && <ProfessionalClients csrfToken={session.csrfToken} clientEditor={clientEditor} onBook={bookClient}

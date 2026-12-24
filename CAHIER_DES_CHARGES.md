@@ -13,7 +13,7 @@ maquettes mobiles dans ce lot.
 | Captures | Présent dans BOOKILI | Écart ou décision |
 | --- | --- | --- |
 | 2 · Agenda | Grille par collaborateur, ordre et couleurs personnalisables, calendrier, jour/semaine sur PC, filtres, pauses, absences, création, déplacement et compteur de liste d’attente. Les préférences restent actives entre rubriques. | Conserver la vue jour sur mobile. |
-| 3–4 · Encaissement | Menu latéral groupé, ticket produits/prestations, reprise du panier local, tickets en attente, encaissement depuis le RDV. | Permettre d’ajouter un produit au RDV sans modifier ses prestations. Étudier rattachement client et montant libre. |
+| 3–4 · Encaissement | Menu latéral groupé, tickets en attente, ajout de produits à l’encaissement du RDV sans modifier ses prestations, reprise des paniers séparés. | Étudier le rattachement d’un ticket indépendant à un client et le montant libre. |
 | 5–7 · Transactions | Journal, règlements, fond de caisse, dépôts, retraits et remises en banque. | Comparer le comptage réel au solde attendu et clôturer une session. |
 | 8 · Échéances | Enregistrement des règlements déjà reçus. | Gérer les échéances, paiements partiels, soldes, impayés et exports sans débit bancaire. |
 | 9–11 · Indicateurs | Ventes, annulations, panier moyen, ventilation, comparaison, impression et CSV. | Compléter graphiques et détail horaire. Distinguer montants de caisse et chiffre d’affaires fiscal. |
@@ -24,7 +24,7 @@ maquettes mobiles dans ce lot.
 | 29–32 · Stocks | Seuils, catégories, fournisseurs, commandes et réceptions, mouvements, comptages individuels et en masse. | Distinguer valorisation d’achat et de vente ; ajouter une vue consolidée des inventaires et de leurs écarts. |
 | 33–35 · Clients | Création avec ou sans RDV, recherche, notes, historique, fusion réversible par salon, corbeille avec recherche et restauration, RDV depuis la fiche et accès direct sur mobile. | Séparer les fiches fusionnées avant suppression. Aucun RDV annulé ni compte supprimé. |
 | 36–40 · Avis | Invitation, quatre notes, commentaire facultatif, alerte des avis nouveaux ou modifiés, modération, refus motivé, réponse, moyennes publiques et statistiques par prestation et collaborateur. | Après 7 jours sans décision, publier les notes seules ; réserver tout texte au super-admin jusqu’à sa décision. |
-| 41–46 · Analyse clients | Top 100 par dépenses globales, prestations, produits ou jours de visite ; nouveaux clients par origine ; intervalles entre visites par catégorie de prestation et de clientèle ; répartition par wilaya. | Les ventes sans RDV ne sont pas attribuées à un client. L’ajout de produits lors de l’encaissement d’un RDV reste à intégrer. |
+| 41–46 · Analyse clients | Top 100 par dépenses globales, prestations, produits ou jours de visite ; nouveaux clients par origine ; intervalles entre visites par catégorie de prestation et de clientèle ; répartition par wilaya. | Les produits encaissés avec un RDV sont attribués au client. Les ventes sans RDV restent hors classement. |
 | 47–49 · Agenda | Catalogue, collaborateurs, compétences, horaires, ordre et couleurs de l’équipe et des prestations, duplication, tarifs en masse avec aperçu et historique, bouton d’ajout. Ordre, visibilité et couleurs des informations du RDV avec aperçu. | Les informations masquées restent accessibles dans la fiche du RDV. |
 | 50–51 · Catalogue | Gestion des produits et des prestations. | Contenus de marque uniquement après accord des partenaires ; ne pas importer les médias des références. |
 | 52–56 · Paramètres caisse | Cartes en salon et modes de règlement prédéfinis. | Remises en DA ou %, fidélité, forfaits, cures et modes personnalisés. L’achat en ligne reste en attente. |
@@ -55,7 +55,7 @@ règles de calcul pour BOOKILI.
 1. Comparaison des références reçues : synthèse ci-dessus ; fidélité sur appareils réels à confirmer.
 2. Ergonomie : navigation, panier, recherche, progression, nouvelle réservation depuis l’historique, disponibilités, favoris et raccourcis de l’agenda intégrés. Restent les alertes métier (stock faible, impayés, notifications).
 3. Agenda et fichier clients : fonctions intégrées, y compris l’analyse clients, l’ordre des informations dans les blocs et la reprise des RDV annulés. Recette sur appareils réels à confirmer.
-4. Caisse : commencer par l’ajout de produits lors de l’encaissement d’un RDV sans modifier ses prestations. Puis remises, paiements partiels, échéances, impayés, fidélité, forfaits et justificatifs adaptés à l’Algérie.
+4. Caisse : ajout de produits à l’encaissement d’un RDV intégré (lot 9). Prochaine priorité : remises en DA ou en pourcentage (lot 10), puis paiements partiels, échéances, impayés, fidélité, forfaits et justificatifs adaptés à l’Algérie.
 5. Statistiques et réglages : indicateurs du PDF, occupation et paramètres de réservation.
 6. Administration : accès employés, notifications, consultation des paiements et factures côté professionnel, règles d’abonnement avant automatisation.
 7. Recette, optimisation et mise en production : voir la liste de contrôle en fin de document.
@@ -246,6 +246,15 @@ non annulée. La fréquence compte les jours distincts et l’intervalle moyen
 entre deux visites. Les fiches fusionnées comptent une fois et les fiches
 supprimées sont exclues. Les catégories de clientèle et les wilayas de
 résidence sont privées au salon, facultatives et jamais déduites de l’identité.
+
+**Lot 9 — Encaissement d’un RDV avec produits**, sans migration supplémentaire
+après la 039. Dans **Agenda → Encaisser**, les prestations restent au tarif
+réservé. Les produits sont recherchés par nom ou référence et leurs quantités
+restent modifiables. Le panier est conservé en mémoire par version du RDV,
+séparément du ticket indépendant. À la confirmation, la caisse vérifie les
+prix et stocks actuels des produits, enregistre une seule vente et met à jour
+les stocks et le solde cadeau dans la même transaction. L’annulation intégrale
+restaure les quantités et le crédit utilisé sans effacer le ticket d’origine.
 
 ## Paiements à garder en attente
 

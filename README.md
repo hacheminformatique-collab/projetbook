@@ -26,6 +26,8 @@ référence ne sont pas distribués avec le site.
 - Le salon peut personnaliser les blocs de l’agenda, reprendre un rendez-vous
   annulé et consulter les classements, les nouveaux clients, les intervalles
   entre visites et la répartition par wilaya.
+- Depuis l’agenda, le salon peut encaisser les prestations réservées et des
+  produits sur un seul ticket, sans modifier le rendez-vous ni ses tarifs.
 - Les campagnes disposent de l'aperçu et de la confirmation d'audience, de
   reprises après rechargement, d'une protection contre les créations en double
   et de filtres d'historique par recherche, statut et période.
@@ -37,8 +39,8 @@ référence ne sont pas distribués avec le site.
 
 ### Priorités restantes
 
-1. Poursuivre la caisse, en commençant par l’ajout de produits au moment
-   d’encaisser un rendez-vous sans changer les prestations réservées.
+1. Poursuivre la caisse avec les remises en montant fixe (DA) ou en
+   pourcentage (lot 10).
 2. Faire la recette préproduction sur cPanel : sauvegarde et vérification de
    restauration, migrations manquantes seulement, téléversement de `dist/`,
    contrôle CLI, HTTPS, courriels, tâches cron et parcours de bout en bout.
@@ -146,7 +148,10 @@ la pagination et des mouvements concurrents ou répétés :
 BOOKILI_TEST_URL=http://localhost:8765 BOOKILI_TEST_SETUP_TOKEN=cle_de_test python3 tests/inventory.py
 ```
 
-Le test `tests/cash.py` vérifie la caisse et les cartes cadeaux. Le test
+Le test `tests/cash.py` vérifie la caisse et les cartes cadeaux, notamment
+l’ajout de produits aux prestations réservées, les conflits de prix et de
+stock, deux encaissements simultanés du même rendez-vous, les dépenses
+clients et l’annulation de la vente. Le test
 `tests/bookings.py` inclut aussi l’agenda multi-collaborateurs, les compétences
 par prestation et le consentement aux campagnes marketing. Ils nécessitent chacun une base jetable neuve avec
 toutes les migrations à jour.
@@ -773,9 +778,10 @@ les fiches supprimées sont exclues jusqu’à leur restauration.
 - **100 meilleurs clients** : dépenses globales, prestations ou produits à
   la date d’enregistrement de la vente, ou nombre de jours de visite. Seules
   les ventes non annulées liées à un rendez-vous confirmé sont attribuées.
-  Le total compte chaque ticket une fois ; le détail utilise les quantités et
-  prix de ses lignes. Les tickets anonymes ne sont pas attribués. L’ajout
-  de produits à l’encaissement d’un rendez-vous reste à développer.
+  Le total compte chaque ticket une fois, produits ajoutés compris. Les
+  classements **Dépense prestations** et **Dépense produits** utilisent les
+  quantités et prix des lignes correspondantes. Les tickets anonymes ne sont
+  pas attribués.
 - **Nouveaux clients** : premier rendez-vous confirmé du salon sur tout
   l’historique, avant filtrage par période et origine. Les annulations et
   non-présentations sont exclues. Ce rendez-vous ne prouve pas une visite
@@ -956,19 +962,35 @@ ligne, et déduit les produits vendus dans la même transaction. Une réservatio
 ne crée pas de vente et ne modifie pas les stocks.
 
 Un panier non enregistré reste en mémoire pendant les changements de rubrique
-dans l’espace professionnel. Au retour, **Reprendre le panier** restaure les
-lignes, quantités et mode de règlement sans créer de vente. Ce panier est
-distinct de l’encaissement d’un rendez-vous. La reprise locale ne remplace
-pas **Mettre en attente** : utilisez cette action avant de recharger la page,
-de quitter l’espace professionnel ou de vous déconnecter.
+dans l’espace professionnel. **Reprendre le panier** restaure ses lignes,
+quantités et mode de règlement sans créer de vente. Pour conserver un ticket
+indépendant après rechargement, fermeture ou déconnexion, utilisez **Mettre
+en attente** avant de quitter la caisse.
 
-Depuis la fiche d’un rendez-vous dans **Agenda**, le bouton **Encaisser** ouvre
-la caisse avec le client, les prestations, les tarifs et le total du rendez-vous.
-Aucune vente n’est créée avant la confirmation du règlement reçu. Après
-enregistrement, le journal confirme le règlement et affiche le détail de la
-vente à côté des opérations sur ordinateur, et au-dessus sur mobile.
-**Retour à l’agenda** permet de reprendre le planning. Le
-rendez-vous ne propose plus d’encaissement. En cas de réponse serveur incertaine, utilisez
+Dans **Agenda**, ouvrez le rendez-vous puis choisissez **Encaisser**. Les
+prestations et leurs tarifs restent ceux de la réservation, même si le
+catalogue a changé. **+ Ajouter un produit** permet de rechercher par nom ou
+référence, de voir le stock et d’ajouter un article disponible. Modifiez sa
+quantité ou retirez-le directement sur le ticket. La limite est de 20 lignes,
+prestations comprises, et de 100 unités par produit dans la limite du stock.
+
+Les produits ajoutés restent en mémoire séparément pour chaque rendez-vous.
+En rouvrant **Encaisser** sur le même rendez-vous non modifié, choisissez
+**Reprendre le panier** ou **Repartir des prestations seules**. Cette reprise
+ne remplace pas le panier indépendant et ne survit pas au rechargement de
+la page. **Mettre en attente** est réservé aux tickets indépendants.
+
+Vérifiez les sous-totaux et le **Total du ticket** avant de **Confirmer le
+règlement reçu**. Le stock n’est pas réservé. Si un prix a changé, retirez
+puis ajoutez de nouveau le produit ; si le stock est insuffisant, réduisez la
+quantité ou retirez la ligne. Aucune vente ni sortie de stock n’est enregistrée
+tant que le ticket n’est pas accepté. Une carte cadeau s’applique au total
+du ticket, le mode choisi servant au règlement du complément.
+
+Le journal confirme le règlement et affiche le détail de la vente à côté des
+opérations sur ordinateur et au-dessus sur mobile. **Retour à l’agenda**
+permet de reprendre le planning. Un rendez-vous ne peut être encaissé qu’une
+fois, même si la vente est ensuite annulée. En cas de réponse incertaine, utilisez
 **Réessayer la même vente** pour conserver la même demande sans doublon.
 Pour un rendez-vous déjà encaissé, **Voir la vente n° …** ouvre directement son
 détail dans **Caisse → Journal de caisse**, même si la vente est ancienne ou annulée.

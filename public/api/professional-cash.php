@@ -243,7 +243,6 @@ function bookili_cash_record(PDO $pdo, int $actorId, array $data): never
 {
     $payment = $data['paymentMethod'] ?? null;
     $key = $data['requestKey'] ?? null;
-    $lines = $data['lines'] ?? null;
     $giftCode = $data['giftCardCode'] ?? '';
     $appointmentId = isset($data['appointmentId']) ? bookili_id($data['appointmentId']) : null;
     $ticketId = isset($data['ticketId']) ? bookili_id($data['ticketId']) : null;
@@ -251,26 +250,12 @@ function bookili_cash_record(PDO $pdo, int $actorId, array $data): never
     if (!is_string($payment) || !in_array($payment, ['cash', 'card', 'transfer', 'other'], true)
         || !is_string($key) || !preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D', $key)
         || !is_string($giftCode) || strlen($giftCode) > 64
-        || !is_array($lines) || !array_is_list($lines) || count($lines) < 1 || count($lines) > 20
         || ($ticketId !== null && (!is_int($ticketRevision) || $ticketRevision < 1 || $appointmentId !== null))
         || ($ticketId === null && array_key_exists('ticketRevision', $data))) {
         bookili_json_response(422, ['error' => 'Vérifiez le mode de règlement et le panier (1 à 20 lignes).']);
     }
     $giftCode = strtoupper(str_replace(' ', '', trim($giftCode)));
-    $cart = [];
-    foreach ($lines as $line) {
-        if (!is_array($line) || !in_array($line['kind'] ?? null, ['product', 'service'], true)) {
-            bookili_json_response(422, ['error' => 'Article invalide.']);
-        }
-        $kind = $line['kind'];
-        $id = bookili_id($line['id'] ?? null);
-        $quantity = bookili_inventory_integer($line, 'quantity', 100, 1);
-        $price = bookili_inventory_integer($line, 'expectedPrice', 10000000);
-        $index = "$kind:$id";
-        if (isset($cart[$index])) bookili_json_response(422, ['error' => 'Regroupez chaque article sur une seule ligne.']);
-        $cart[$index] = ['kind' => $kind, 'id' => $id, 'quantity' => $quantity, 'price' => $price];
-    }
-    ksort($cart);
+    $cart = bookili_cash_ticket_input($data['lines'] ?? null);
     $fingerprintData = [$payment, $cart, $giftCode, $appointmentId];
     if ($ticketId !== null) $fingerprintData[] = ['ticketId' => $ticketId, 'revision' => $ticketRevision];
     $fingerprint = hash('sha256', json_encode($fingerprintData, JSON_THROW_ON_ERROR));
@@ -314,8 +299,6 @@ function bookili_cash_record(PDO $pdo, int $actorId, array $data): never
             }
         }
     }
-    $appointment = null;
-    $appointmentServices = [];
     if ($appointmentId !== null) {
         $statement = $pdo->prepare(
             "SELECT id, service_id, service_name, price_dzd, starts_at, ends_at, status FROM appointments
@@ -334,27 +317,20 @@ function bookili_cash_record(PDO $pdo, int $actorId, array $data): never
         $statement = $pdo->prepare('SELECT id FROM cash_sales WHERE appointment_id = :id FOR UPDATE');
         $statement->execute(['id' => $appointmentId]);
         if ($statement->fetchColumn()) bookili_cash_conflict($pdo, 'Ce rendez-vous possède déjà une vente dans le journal.');
-        $expected = [];
-        foreach ($appointmentServices as $service) {
-            $expected[(int) $service['service_id']] = [
-                'name' => $service['service_name'], 'price' => (int) $service['price_dzd'],
-            ];
-        }
-        if (count($cart) !== count($expected)) {
+        $serviceLines = array_filter($cart, static fn(array $line): bool => $line['kind'] === 'service');
+        if (count($serviceLines) !== count($appointmentServices)
+            || bookili_cash_ticket_total($serviceLines) !== (int) $appointment['price_dzd']) {
             bookili_cash_conflict($pdo, 'Le panier ne correspond plus aux prestations du rendez-vous.');
         }
-        foreach ($cart as $index => &$line) {
-            if ($line['kind'] !== 'service' || $line['quantity'] !== 1 || !isset($expected[$line['id']])
-                || $expected[$line['id']]['price'] !== $line['price']) {
+        foreach ($appointmentServices as $service) {
+            $index = 'service:' . $service['service_id'];
+            $line = $serviceLines[$index] ?? null;
+            if (!$line || $line['quantity'] !== 1 || $line['price'] !== (int) $service['price_dzd']) {
                 bookili_cash_conflict($pdo, 'Le panier ne correspond plus aux prestations du rendez-vous.');
             }
-            $line['name'] = $expected[$line['id']]['name'];
-            unset($expected[$line['id']]);
+            $cart[$index]['name'] = $service['service_name'];
         }
-        unset($line);
-        if ($expected) bookili_cash_conflict($pdo, 'Le panier ne correspond plus aux prestations du rendez-vous.');
     }
-    $total = 0;
     $giftCard = null;
     if ($giftCode !== '') {
         if (!preg_match('/^[A-F0-9]{32}$/D', $giftCode)) {
@@ -373,25 +349,24 @@ function bookili_cash_record(PDO $pdo, int $actorId, array $data): never
     }
     foreach ($cart as $index => &$line) {
         $product = $line['kind'] === 'product';
-        $item = $appointmentId !== null
-            ? ['name' => $line['name'], 'price_dzd' => $line['price']]
-            : ($product
-                ? bookili_own_product($pdo, $salonId, $line['id'], true)
-                : bookili_service($pdo, $salonId, $line['id']));
-        if ((int) $item['price_dzd'] !== $line['price']) {
-            bookili_cash_conflict($pdo, 'Un prix a changé. Actualisez le catalogue et ajoutez de nouveau l’article.');
+        if (!$product && $appointmentId !== null) continue;
+        $item = $product
+            ? bookili_own_product($pdo, $salonId, $line['id'], true)
+            : bookili_service($pdo, $salonId, $line['id']);
+        if ($product && !(int) $item['is_active']) {
+            bookili_cash_conflict($pdo, "Le produit « {$item['name']} » a été archivé. Retirez-le du panier.");
         }
-        if ($product && (!(int) $item['is_active'] || (int) $item['quantity'] < $line['quantity'])) {
-            bookili_cash_conflict($pdo, 'Produit archivé ou stock insuffisant : vérifiez votre panier.');
+        if ((int) $item['price_dzd'] !== $line['price']) {
+            bookili_cash_conflict($pdo, "Le prix de « {$item['name']} » a changé. Retirez l’article, actualisez le catalogue et ajoutez-le à nouveau.");
+        }
+        if ($product && (int) $item['quantity'] < $line['quantity']) {
+            bookili_cash_conflict($pdo, "Stock insuffisant pour « {$item['name']} » : {$item['quantity']} en stock. Réduisez la quantité ou retirez le produit.");
         }
         $line['name'] = $ticketLines[$index]['item_name'] ?? $item['name'];
         if ($product) $line['after'] = (int) $item['quantity'] - $line['quantity'];
-        $total += $line['quantity'] * $line['price'];
     }
     unset($line);
-    if ($appointment && $total !== (int) $appointment['price_dzd']) {
-        bookili_cash_conflict($pdo, 'Le total du rendez-vous ne correspond pas à ses prestations.');
-    }
+    $total = bookili_cash_ticket_total($cart);
     $applied = min($total, (int) ($giftCard['balance_dzd'] ?? 0));
     $collected = $total - $applied;
     $storedPayment = $collected === 0 ? 'gift_card' : $payment;
