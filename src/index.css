@@ -260,6 +260,7 @@ html:has(.results-page) { overflow-anchor: none; scroll-behavior: auto; }
 .agenda-cash-button { width: 100%; margin-top: 16px; }
 .agenda-shortcuts { display: flex; align-items: stretch; gap: 6px; }
 .agenda-shortcuts .agenda-add-button { background: var(--rose); color: #381a2a; border-color: var(--rose); font-weight: 700; }
+.agenda-waitlist { flex: none; width: 100%; min-height: 44px; padding: 8px; border: 0; border-radius: 8px; background: var(--rose-soft); color: var(--rose-ink); font-weight: 700; cursor: pointer; }
 .agenda-history { margin-block: 18px; padding: 12px; background: var(--rose-wash); border-radius: 8px; }
 .agenda-history summary { cursor: pointer; font-weight: 600; }
 .agenda-history article { margin-top: 12px; }
@@ -415,6 +416,18 @@ a.pro-public-link { color: var(--pro-accent); text-decoration: underline; }
 .favorite-toggle span { font-size: 23px; }
 .favorite-toggle:hover, .favorite-toggle:focus-visible { text-decoration: underline; }
 .client-favorites .service-row { flex-wrap: wrap; overflow-wrap: anywhere; }
+.waitlist-join, .waitlist-settings, .waitlist-offer { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border-radius: 10px; background: var(--rose-wash); overflow-wrap: anywhere; }
+.waitlist-join p, .waitlist-settings p, .waitlist-request h3, .waitlist-request p { margin: 0; }
+.waitlist-join .admin-nav-link, .waitlist-panel .admin-nav-link, .waitlist-request .inline-link { display: inline-flex; justify-content: center; align-items: center; min-height: 44px; cursor: pointer; text-align: center; }
+.waitlist-panel .booking-toolbar label { min-width: 0; }
+.waitlist-panel .booking-toolbar input { min-width: 0; width: 100%; }
+.waitlist-request { display: grid; gap: 6px; padding-block: 14px; border-top: 1px solid #e8dfe5; overflow-wrap: anywhere; }
+.waitlist-offer { background: var(--rose-soft); color: var(--rose-ink); }
+@media (min-width: 601px) {
+  .waitlist-panel .admin-nav-link, .waitlist-join .admin-nav-link, .waitlist-request .inline-link { justify-self: start; }
+  .waitlist-offer, .waitlist-settings { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .waitlist-offer > :last-child { grid-area: 1 / 2 / 3 / 3; max-width: 240px; }
+}
 .booking-content { max-width: 850px; }
 .booking-steps { display: flex; list-style: none; padding: 0; gap: 4px; color: #59616b; }
 .booking-steps li { flex: 1; text-align: center; padding: 10px 2px; border-bottom: 3px solid #e8e1e5; font-size: clamp(12px, 3vw, 15px); }
@@ -527,13 +540,38 @@ a.pro-public-link { color: var(--pro-accent); text-decoration: underline; }
 .agenda-color-picker input[type="color"] { width: 46px; padding: 4px; cursor: pointer; }
 .catalog-order { width: min(550px, 94vw); max-height: 88dvh; padding: 16px; border: 0; border-radius: 12px; color: inherit; }
 .catalog-order[open] { display: flex; flex-direction: column; gap: 12px; }
-.catalog-order::backdrop { background: #261b2477; }
+.catalog-order::backdrop, .service-prices::backdrop { background: #261b2477; }
 .catalog-order p, .catalog-order ol { margin: 0; }
 .catalog-order ol { overflow: auto; padding: 0 6px; }
 .catalog-order li { display: flex; align-items: center; gap: 6px; padding-block: 8px; border-bottom: 1px solid #e8dfe5; }
 .catalog-order li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .catalog-order li button { flex: none; width: 44px; height: 44px; padding: 0; font-weight: 700; }
-.catalog-order button:disabled, .client-custom-panel button:disabled, .client-delete button:disabled { opacity: .55; cursor: not-allowed; }
+.catalog-order button:disabled, .service-prices button:disabled, .client-custom-panel button:disabled, .client-delete button:disabled { opacity: .55; cursor: not-allowed; }
+.service-prices { width: min(680px, 94vw); max-height: 90dvh; padding: 0 16px 16px; scroll-padding-top: 90px; border: 0; border-radius: 12px; color: inherit; overflow-wrap: anywhere; }
+.service-prices .prices-header { display: flex; position: sticky; top: 0; z-index: 1; justify-content: space-between; align-items: center; gap: 12px; background: #fff; padding-block: 12px; border-bottom: 1px solid #e8dfe5; }
+.prices-open, .service-prices button { cursor: pointer; min-height: 44px; }
+.service-prices h4 { margin-bottom: 8px; }
+.service-prices .review-buttons { margin-top: 12px; flex-wrap: wrap; }
+.service-prices .price-form { gap: 10px; margin-top: 14px; }
+.price-form .form-fieldset { gap: 12px; }
+.price-form input, .price-form label, .price-form select { min-width: 0; }
+.price-form .checkbox-label { min-height: 44px; cursor: pointer; }
+.price-form .checkbox-label input { accent-color: var(--rose-ink); }
+.price-form .field-hint { margin: 4px 0 0; }
+.price-options { max-height: 30dvh; overflow: auto; padding-inline: 8px; border: 1px solid #e8dfe5; border-radius: 8px; }
+.price-options label + label, .price-lines li + li { border-top: 1px solid #e8dfe5; }
+.price-options .checkbox-label span:last-child { margin-inline-start: auto; white-space: nowrap; }
+.price-lines { margin: 0; padding: 0; list-style: none; }
+.price-lines li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding-block: 12px; }
+.price-lines strong { color: var(--rose-ink); }
+.price-history-item { margin-top: 12px; border: 1px solid #e8dfe5; border-radius: 8px; padding: 8px 12px; }
+.price-history-item summary { padding-block: 10px; cursor: pointer; font-weight: 600; line-height: 1.5; }
+@media (max-width: 600px) {
+  .service-prices .review-buttons { grid-template-columns: minmax(0, 1fr); }
+  .price-options .checkbox-label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; padding-block: 6px; }
+  .price-options .checkbox-label input { grid-row: 1 / 3; }
+  .price-options .checkbox-label span:last-child { margin-inline-start: 0; font-weight: 400; }
+}
 .pro-settings-selected { background: var(--rose-soft); border-radius: 6px; }
 .pro-settings-status { padding: 3px 7px; border-radius: 99px; background: #f1edf0; color: #5f505b; font-size: 12px; font-weight: 700; }
 .pro-settings-status-active { background: #e8f5ec; color: #245738; }
@@ -549,7 +587,7 @@ a.pro-public-link { color: var(--pro-accent); text-decoration: underline; }
   .pro-settings-open .pro-settings-header, .pro-settings-open .pro-settings-list { display: none; }
   .pro-settings-back { display: inline-block; min-height: 44px; margin-bottom: 10px; }
   .pro-settings-header .auth-submit { width: 100%; }
-  .pro-settings-header .catalog-order-open { width: 100%; min-height: 44px; }
+  .pro-settings-header .catalog-order-open, .pro-settings-header .prices-open { width: 100%; min-height: 44px; }
   .pro-settings-row .admin-nav-link { min-height: 44px; padding-inline: 7px; }
 }
 .profile-description-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }

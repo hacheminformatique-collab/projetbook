@@ -89,6 +89,10 @@ try {
       { id: 33, label: "Désactivé", type: "text", active: false, required: true },
     ];
     window.salonServices = [];
+    window.priceHistory = [];
+    window.priceAttempts = [];
+    window.waitlistEntries = [];
+    window.waitlistEnabled = false;
     window.appointmentMutations = 0;
     window.cashRequests = [];
     window.staffSaveBody = null;
@@ -232,6 +236,31 @@ try {
           window.favoriteSalons = body.favorite ? [salon] : [];
           data = { favorite: body.favorite };
         } else data = { salons: window.favoriteSalons };
+      } else if (url.pathname.endsWith("/api/waitlist.php")) {
+        if (options?.method === "POST") {
+          if (options.headers["X-CSRF-Token"] !== "test") throw Error("Missing token");
+          const body = window.waitlistPayload = JSON.parse(options.body);
+          if (body.action === "settings") window.waitlistEnabled = body.enabled;
+          else if (body.action === "leave") window.waitlistEntries = window.waitlistEntries.filter(item => item.id !== body.entryId);
+          else if (body.action === "join" && window.slotFreed) {
+            return new Response(JSON.stringify({ code: "slot_available", error: "Un créneau est disponible." }), { status: 409 });
+          }
+          else if (body.action === "join") window.waitlistEntries.push({
+            id: 45, date: body.date, salonId: 1, salonName: "Salon test", serviceIds: body.serviceIds, serviceName: "Coupe",
+            ...(body.clientId ? { client: { id: body.clientId, first_name: "Test", last_name: "Client", phone_number: "0550123456" },
+              canBook: true, joinedBySalon: true, staffName: "Sonia" } : {}),
+          });
+          data = { message: body.action === "join" ? "Demande enregistrée." : "Liste actualisée." };
+        } else {
+          if (window.waitlistUnavailable) return new Response(JSON.stringify({ error: "Liste indisponible." }), { status: 503 });
+          window.waitlistDate = url.searchParams.get("date");
+          const entries = window.waitlistEntries.filter(entry => !window.waitlistDate || window.waitlistDate === entry.date);
+          const enabled = window.clientBookingTest || window.waitlistEnabled;
+          data = { enabled, entries: entries.map(entry => ({
+            ...entry, paused: !enabled,
+            slot: enabled && window.offerTime ? { time: window.offerTime, staffId: 1, staffName: "Sonia", duration: 30, price: 1000 } : null,
+          })) };
+        }
       } else if (url.pathname.endsWith("/api/salons.php")) {
         if (url.searchParams.has("id")) {
           data = {
@@ -282,15 +311,44 @@ try {
           if (body.action === "reorder") {
             window.serviceOrder = body;
             window.salonServices = body.ids.map(id => window.salonServices.find(item => item.id === id));
+          } else if (body.action === "preview_prices") {
+            window.pricePreview = body;
+            window.priceChanges = body.items.map(({ id }) => {
+              const service = window.salonServices.find(item => item.id === id);
+              return { id, name: service.name, active: !!service.is_active, oldPrice: service.price_dzd, newPrice: 1125 };
+            });
+            return new Response(JSON.stringify({ changes: window.priceChanges }));
+          } else if (body.action === "apply_prices") {
+            if (window.priceConflict) {
+              window.salonServices[0].catalog_version++;
+              return new Response(JSON.stringify({ error: "Catalogue modifié." }), { status: 409 });
+            }
+            window.priceAttempts.push(body);
+            if (!window.priceHistory.some(batch => batch.requestKey === body.requestKey)) {
+              for (const change of window.priceChanges) {
+                const item = window.salonServices.find(service => service.id === change.id);
+                item.price_dzd = change.newPrice;
+                item.catalog_version++;
+              }
+              window.priceHistory.push({ id: 1, changedAt: "2026-11-19 10:00:00", ...body, changes: window.priceChanges });
+            }
+            if (window.lostPriceResponse) return new Response(JSON.stringify({ error: "Réponse interrompue." }), { status: 503 });
+            window.appliedPrices = body;
+          } else if (body.id && window.editConflict) {
+            window.conflictingEdit = body;
+            const current = window.salonServices.find(item => item.id === body.id);
+            current.catalog_version++;
+            current.price_dzd = 1250;
+            return new Response(JSON.stringify({ error: "Cette prestation a changé." }), { status: 409 });
           } else {
             window.savedSalonService = body;
             window.salonServices.push({ id: window.salonServices.length + 1, name: body.name, category: body.category,
-              duration_minutes: body.duration, price_dzd: body.price, is_active: Number(body.isActive), agenda_color: body.agendaColor });
+              duration_minutes: body.duration, price_dzd: body.price, is_active: Number(body.isActive), agenda_color: body.agendaColor, catalog_version: 1 });
             if (window.salonServices.length === 1) window.salonServices.push(
-              { id: 2, name: "Soin interne", category: "institut", duration_minutes: 45, price_dzd: 2500, is_active: 0 });
+              { id: 2, name: "Soin interne", category: "institut", duration_minutes: 45, price_dzd: 2500, is_active: 0, catalog_version: 1 });
           }
         }
-        data = { services: window.salonServices };
+        data = url.searchParams.get("view") === "history" ? { history: window.priceHistory, hasMore: false } : { services: window.salonServices };
       } else if (url.pathname.endsWith("/api/professional-staff.php")) {
         const hours = Array.from({ length: 7 }, (_, index) => ({
           weekday: index + 1, opens_at: "09:00:00", closes_at: "18:00:00",
@@ -320,6 +378,7 @@ try {
       } else if (url.pathname.endsWith("/api/professional-agenda.php")) {
         const date = url.searchParams.get("date");
         data = {
+          waitlistCount: window.waitlistEntries.filter(item => item.date === date).length,
           salonId: 1, date, hours: {
             opens_at: "09:00:00", closes_at: "18:00:00",
             pause_starts_at: window.agendaPauses ? "13:00:00" : null,
@@ -542,12 +601,16 @@ try {
           ],
         };
         if (window.teamBooking && !selectedStaff && url.searchParams.get("anyStaff") === "1") {
-          const full = url.searchParams.get("date") === "2026-11-20";
+          const full = url.searchParams.get("date") === "2026-11-20" && !window.slotFreed;
           data = {
             staff: [{ id: 1, name: "Sonia" }, { id: 2, name: "Lina" }],
+            waitlistAvailable: full,
             slots: full ? [] : ["10:30", "11:00", "11:30"], staffBySlot: full ? {} : { "10:30": 1, "11:00": 2, "11:30": 1 },
             nextSlot: full && url.searchParams.get("suggestNext") === "1" ? { date: "2026-11-21", time: "11:00", staffId: 1 } : null,
           };
+        }
+        if (window.proFull && selectedStaff && url.searchParams.get("professional") === "1") {
+          data = { ...data, slots: [], waitlistAvailable: window.waitlistEnabled };
         }
         if (window.noSkills) {
           data = { slots: [], staff: [{ id: 1, name: "Sonia", is_qualified: false }, { id: 2, name: "Lina", is_qualified: false }] };
@@ -879,12 +942,72 @@ try {
   await evaluate("document.querySelector('.catalog-order .auth-submit').click()");
   await waitFor("!!window.serviceOrder");
   assert.deepEqual(await evaluate("window.serviceOrder"), { action: "reorder", previousIds: [1, 2, 3], ids: [1, 3, 2] });
+  const openPrices = () => evaluate("document.querySelector('.prices-open').click()");
+  const preparePrices = async () => {
+    await openPrices();
+    await waitFor("!!document.querySelector('.service-prices[open] .price-form')");
+    assert.equal(await evaluate("document.querySelectorAll('[name=priceService]').length"), 1);
+    await evaluate("document.querySelector('.price-form .checkbox-label input').click()");
+    await setInput(".price-form select", "coiffeur");
+    await evaluate("document.querySelectorAll('.price-form .checkbox-label input')[1].click()");
+    await setInput(".price-form .auth-grid:last-of-type select", "increase");
+    await setInput(".price-form input[type=number]", "12.5");
+    assert.equal(await evaluate("document.querySelector('.service-prices').scrollWidth <= document.querySelector('.service-prices').clientWidth"), true);
+    await evaluate("document.querySelector('.price-form button[type=submit]').click()");
+    await waitFor("document.querySelectorAll('.service-prices .price-lines li').length === 2");
+  };
+  await preparePrices();
+  assert.deepEqual(await evaluate("window.pricePreview"), {
+    action: "preview_prices", operation: "percent", amount: 1250, items: [{ id: 1, version: 1 }, { id: 3, version: 1 }],
+  });
+  assert.match(await evaluate("document.querySelector('.price-lines').textContent"), /Coupe.*1.?000 DA.*1.?125 DA.*Masquée/);
+  assert.equal(await evaluate("!!window.appliedPrices"), false);
+  await evaluate("document.querySelector('.service-prices .review-buttons .admin-nav-link').click()");
+  await waitFor("document.activeElement === document.querySelector('.price-form select')");
+  assert.equal(await evaluate("document.querySelectorAll('[name=priceService]:checked').length"), 2);
+  await key("Escape");
+  await waitFor("!document.querySelector('.service-prices[open]')");
+  assert.equal(await evaluate("window.priceHistory.length"), 0);
+  await preparePrices();
+  await evaluate("window.priceConflict = true; document.querySelector('.service-prices .auth-submit').click()");
+  await waitFor("document.querySelector('.service-prices .auth-submit')?.textContent === 'Actualiser le catalogue'");
+  assert.equal(await evaluate("window.salonServices[0].price_dzd"), 1000);
+  await evaluate("window.priceConflict = false; document.querySelector('.service-prices .auth-submit').click()");
+  await waitFor("!document.querySelector('.service-prices[open]')");
+  await preparePrices();
+  assert.equal(await evaluate("window.pricePreview.items[0].version"), 2);
+  await evaluate("window.lostPriceResponse = true; document.querySelector('.service-prices .auth-submit').click()");
+  await waitFor("document.querySelector('.service-prices .auth-submit')?.textContent === 'Réessayer'");
+  assert.match(await evaluate("document.querySelector('.service-prices [role=alert]').textContent"), /Enregistrement incertain/);
+  await evaluate("window.lostPriceResponse = false; document.querySelector('.service-prices .auth-submit').click()");
+  await waitFor("!!window.appliedPrices && !document.querySelector('.service-prices[open]')");
+  assert.equal(await evaluate("window.priceHistory.length"), 1);
+  assert.equal(await evaluate("window.priceAttempts.length"), 2);
+  assert.deepEqual(await evaluate("window.priceAttempts[0]"), await evaluate("window.priceAttempts[1]"));
+  assert.deepEqual(await evaluate("window.appliedPrices.items"), await evaluate("window.pricePreview.items"));
+  assert.deepEqual(await evaluate("window.salonServices.map(s => s.price_dzd)"), [1125, 1125, 2500]);
+  await evaluate("document.querySelectorAll('.prices-open')[1].click()");
+  await waitFor("!!document.querySelector('.price-history-item summary')");
+  await evaluate("document.querySelector('.price-history-item summary').click()");
+  assert.match(await evaluate("document.querySelector('.price-history-item').textContent"), /12[.,]5 %.*Coupe enfant.*1.?125 DA/);
+  assert.equal(await evaluate("document.querySelector('.service-prices').scrollWidth <= document.querySelector('.service-prices').clientWidth"), true);
+  await key("Escape");
+  await waitFor("!document.querySelector('.service-prices[open]')");
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate("document.querySelector('button[aria-label=\"Modifier Soin interne\"]').click()");
   assert.equal(await evaluate("document.querySelector('.pro-settings-editor .checkbox-label input').checked"), false);
   assert.equal(await evaluate("document.querySelector('.pro-settings-list').getBoundingClientRect().right < document.querySelector('.pro-settings-editor').getBoundingClientRect().left"), true);
   await evaluate("Array.from(document.querySelectorAll('.pro-settings-editor button')).find(button => button.textContent === 'Annuler').click()");
   assert.equal(await evaluate("window.savedSalonService.name"), "Coupe enfant");
+  await evaluate("window.editConflict = true; document.querySelector('[aria-label=\"Modifier Coupe\"]').click()");
+  await setInput(".pro-settings-editor input[type=number][min='0']", "1400");
+  await evaluate("document.querySelector('.pro-settings-editor button[type=submit]').click()");
+  await waitFor("document.querySelector('.pro-settings-editor button[type=submit]')?.textContent === 'Actualiser sans enregistrer'");
+  assert.equal(await evaluate("window.conflictingEdit.expectedVersion"), 3);
+  await evaluate("document.querySelector('.pro-settings-editor button[type=submit]').click()");
+  await waitFor("!document.querySelector('.pro-settings-editor')");
+  assert.match(await evaluate("document.querySelector('.pro-settings-row').textContent"), /1.?250 DA/);
+  console.log("Bulk price preview, cancellation, stale edits, retry and history passed.");
   await evaluate("void Array.from(document.querySelectorAll('.pro-sidebar nav button')).find(b => b.textContent === 'Salon et horaires').click()");
   await waitFor("document.querySelector('.salon-step-marker').dataset.complete === 'true'");
   assert.equal(await evaluate("document.querySelector('.pro-panel input[name=city]').value"), "Sétif");
@@ -1038,6 +1161,12 @@ try {
   await key("Escape");
   await evaluate("document.querySelectorAll('.pro-mobile-tabs button')[3].click()");
   await waitFor("!!document.querySelector('.pro-mobile-clients')?.getClientRects().length");
+  await evaluate("Array.from(document.querySelectorAll('.pro-sidebar nav button')).find(b => b.textContent === 'Liste d’attente').click()");
+  await waitFor("document.querySelector('.waitlist-settings button')?.textContent === 'Activer la liste d’attente'");
+  await evaluate("document.querySelector('.waitlist-settings button').click()");
+  await waitFor("document.querySelector('.waitlist-settings button')?.textContent === 'Mettre en pause'");
+  assert.deepEqual(await evaluate("window.waitlistPayload"), { action: "settings", enabled: true });
+  await evaluate("document.querySelector('.pro-mobile-menu').click()");
   await evaluate("document.querySelector('.pro-mobile-clients').click()");
   await waitFor("!!document.querySelector('.client-directory-row')");
   const mutationsBeforeCreation = await evaluate("window.appointmentMutations");
@@ -1155,8 +1284,45 @@ try {
   await evaluate("window.noSkills = true; document.querySelector('.agenda-create .agenda-service-picker input').click()");
   await waitFor("document.querySelector('.agenda-create').textContent.includes('Aucun collaborateur ne réalise')");
   assert.equal(await evaluate("document.querySelectorAll('.agenda-create option:disabled').length"), 2);
-  await evaluate("window.noSkills = false");
+  await evaluate("window.noSkills = false; window.proFull = true; document.querySelector('.agenda-create .agenda-service-picker input').click()");
+  await waitFor("!document.querySelector('.agenda-create .agenda-service-picker input').checked");
+  await evaluate("document.querySelector('.agenda-create .agenda-service-picker input').click()");
+  await waitFor("!document.querySelector('.agenda-create option[value=\"1\"]').disabled");
+  await setInput(".agenda-create select", "1");
+  await waitFor("!!document.querySelector('.agenda-create .waitlist-join button')");
+  await evaluate("document.querySelector('.agenda-create .waitlist-join button').click()");
+  await waitFor("!document.querySelector('.agenda-create') && !!document.querySelector('.agenda-waitlist')");
+  assert.deepEqual(await evaluate("window.waitlistPayload"), {
+    action: "join", date: "2026-11-19", serviceIds: [1], clientId: 7, staffId: 1,
+  });
+  await evaluate("window.proFull = false; window.offerTime = '11:30'; document.querySelector('.agenda-waitlist').click()");
+  await waitFor("document.querySelector('.waitlist-offer')?.textContent.includes('11:30 avec Sonia')");
+  assert.equal(await evaluate("window.waitlistDate"), "2026-11-19");
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: true });
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await evaluate("window.confirm = () => true; document.querySelector('.waitlist-settings button').click()");
+  await waitFor("document.querySelector('.waitlist-request')?.textContent.includes('Demande en pause')");
+  assert.equal(await evaluate("!!document.querySelector('.waitlist-offer')"), false);
+  await evaluate("window.waitlistEntries[0].canBook = false; document.querySelector('.waitlist-settings button').click()");
+  await waitFor("document.querySelector('.waitlist-offer')?.textContent.includes('depuis son compte')");
+  assert.equal(await evaluate("!!document.querySelector('.waitlist-offer button')"), false);
+  await evaluate("window.waitlistEntries[0].canBook = true; document.querySelector('.waitlist-panel .booking-toolbar button:last-child').click()");
+  await waitFor("!!document.querySelector('.waitlist-offer button')");
+  await evaluate("document.querySelector('.waitlist-offer button').click()");
+  await waitFor("document.querySelector('.agenda-create input[value=\"11:30\"]')?.checked");
+  assert.equal(await evaluate("document.querySelector('.agenda-create .agenda-service-picker input').checked"), true);
+  assert.equal(await evaluate("document.querySelector('.agenda-create select').value"), "1");
+  assert.equal(await evaluate("window.appointmentMutations"), mutationsBeforeCreation);
   await key("Escape");
+  await waitFor("!document.querySelector('.agenda-create') && !!document.querySelector('.agenda-waitlist')");
+  await evaluate("document.querySelector('.agenda-waitlist').click()");
+  await waitFor("!!document.querySelector('.waitlist-request > button')");
+  await evaluate("window.confirm = () => false; document.querySelector('.waitlist-request > button').click()");
+  assert.equal(await evaluate("window.waitlistEntries.length"), 1);
+  await evaluate("window.confirm = () => true; document.querySelector('.waitlist-request > button').click()");
+  await waitFor("document.querySelector('.waitlist-panel')?.textContent.includes('Aucune demande')");
+  console.log("Professional waitlist settings, enrollment, offers and explicit appointment preparation passed.");
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   const mobileTab = (index) => evaluate(`document.querySelectorAll('.pro-mobile-tabs button')[${index}].click()`);
   await mobileTab(1);
   await waitFor("!!document.querySelector('.cash-mobile-nav[open] .cash-menu-group button')");
@@ -1563,6 +1729,19 @@ try {
   })()`);
   await waitFor("document.querySelector('.booking-content .next-slot')?.textContent.includes('Sonia')");
   assert.equal(await evaluate("document.querySelector('.booking-content button[type=submit]').disabled"), true);
+  await evaluate("window.slotFreed = true; document.querySelector('.booking-content .waitlist-join button').click()");
+  await waitFor("document.querySelectorAll('.booking-time-option').length === 3 && !document.querySelector('.waitlist-join')");
+  assert.equal(await evaluate("window.waitlistEntries.length"), 0);
+  assert.equal(await evaluate("document.querySelectorAll('.booking-time-option input:checked').length"), 0);
+  await evaluate("window.slotFreed = false");
+  await setInput(".booking-content input[type=date]", "2026-11-21");
+  await waitFor("window.availabilityQuery.date === '2026-11-21'");
+  await setInput(".booking-content input[type=date]", "2026-11-20");
+  await waitFor("!!document.querySelector('.booking-content .waitlist-join button')");
+  await evaluate("document.querySelector('.booking-content .waitlist-join button').click()");
+  await waitFor("document.querySelector('.waitlist-join [role=status]')?.textContent.includes('Demande enregistrée')");
+  assert.deepEqual(await evaluate("window.waitlistPayload"), { action: "join", date: "2026-11-20", serviceIds: [1], salonId: 1 });
+  assert.equal(await evaluate("window.appointmentMutations"), 0);
   await evaluate("document.querySelector('.booking-content .next-slot').click()");
   await waitFor("document.querySelector('.booking-time-option input[value=\"11:00\"]')?.checked");
   assert.equal(await evaluate("window.availabilityQuery.date"), "2026-11-21");
@@ -1580,10 +1759,27 @@ try {
   assert.equal(await evaluate("window.bookingPayload.staffId"), 2);
   await evaluate("document.querySelector('button.favorite-toggle').click()");
   await waitFor("document.querySelector('.favorite-toggle')?.getAttribute('aria-pressed') === 'true'");
-  await evaluate("document.querySelector('.commercial-header a.admin-nav-link').click()");
+  await evaluate("window.waitlistUnavailable = true; document.querySelector('.commercial-header a.admin-nav-link').click()");
   await waitFor("document.querySelector('.client-favorites a')?.textContent.includes('Salon test')");
   await evaluate("document.querySelector('.client-favorites button').click()");
   await waitFor("document.querySelector('.client-favorites')?.textContent.includes('Ajoutez vos établissements')");
+  await waitFor("document.querySelector('.waitlist-panel [role=alert]')?.textContent.includes('Liste indisponible')");
+  await evaluate("window.waitlistUnavailable = false; document.querySelector('.waitlist-panel .booking-toolbar button').click()");
+  await waitFor("!!document.querySelector('.waitlist-request')");
+  assert.equal(await evaluate("!!document.querySelector('.waitlist-offer')"), false);
+  await evaluate("window.offerTime = '11:00'; document.querySelector('.waitlist-panel .booking-toolbar button').click()");
+  await waitFor("!!document.querySelector('.waitlist-offer a')");
+  await evaluate("document.querySelector('.waitlist-offer a').click()");
+  await waitFor("document.querySelector('.booking-time-option input[value=\"11:00\"]')?.checked");
+  assert.equal(await evaluate("window.availabilityQuery.staffId"), "1");
+  assert.equal(await evaluate("window.availabilityQuery.date"), "2026-11-20");
+  assert.equal(await evaluate("window.appointmentMutations"), 1, "a waitlist offer opens a selection without a second booking");
+  await evaluate("document.querySelector('.commercial-header a.admin-nav-link').click()");
+  await waitFor("!!document.querySelector('.waitlist-request > button')");
+  await evaluate("window.confirm = () => true; document.querySelector('.waitlist-request > button').click()");
+  await waitFor("document.querySelector('.waitlist-panel')?.textContent.includes('Aucune demande')");
+  assert.deepEqual(await evaluate("window.waitlistPayload"), { action: "leave", entryId: 45 });
+  assert.equal(await evaluate("window.appointmentMutations"), 1);
   console.log("First available collaborator, next free day, explicit confirmation and account favorites passed.");
 
   await send("Page.navigate", { url: `${origin}/masalledereception/salons/1?bookingTest=guest` });
@@ -1591,6 +1787,13 @@ try {
   await evaluate("window.teamBooking = true; document.querySelector('.booking-content input[name=bookingService][value=\"1\"]').click()");
   await waitFor("document.querySelector('.booking-content select')?.querySelector('option[value=\"1\"]')?.textContent === 'Sonia'");
   assert.equal(await evaluate("document.querySelector('.booking-content select').value"), "");
+  await setInput(".booking-content input[type=date]", "2026-11-20");
+  await waitFor("document.querySelector('.booking-actions a')?.textContent.includes('liste d’attente')");
+  assert.equal(await evaluate("!!document.querySelector('.waitlist-join button')"), false);
+  assert.equal(await evaluate("new URL(document.querySelector('.booking-actions a').href).searchParams.get('retour')"), "/salons/1?serviceId=1&date=2026-11-20");
+  await setInput(".booking-content input[type=date]", "2026-11-19");
+  await waitFor("!!document.querySelector('.booking-time-option input[value=\"10:30\"]')");
+  console.log("Client waitlist signup, race recovery, offer selection, removal and guest sign-in link passed.");
   await evaluate("document.querySelector('.booking-time-option input[value=\"10:30\"]').click()");
   const loginUrl = await evaluate("document.querySelector('.booking-content a.inline-link').href");
   const returnTo = new URL(loginUrl).searchParams.get("retour");

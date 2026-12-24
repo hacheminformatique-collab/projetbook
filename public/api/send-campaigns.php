@@ -16,13 +16,7 @@ try {
         || preg_match('/[\r\n\x00-\x20\x7f]/', $sender)) {
         throw new RuntimeException('Set a valid mail_from address in the private BOOKILI configuration.');
     }
-    $publicUrl = $configuration['public_url'] ?? '';
-    $parts = is_string($publicUrl) ? parse_url($publicUrl) : false;
-    if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'https' || empty($parts['host'])
-        || isset($parts['query']) || isset($parts['fragment']) || isset($parts['user']) || isset($parts['pass'])) {
-        throw new RuntimeException('Set public_url to the HTTPS root URL of BOOKILI in the private configuration.');
-    }
-    $unsubscribeBase = rtrim($publicUrl, '/') . '/api/unsubscribe.php?token=';
+    $unsubscribeBase = bookili_mail_base_url() . '/api/unsubscribe.php?token=';
     $pdo = bookili_database();
     $now = bookili_now();
     $nowText = $now->format('Y-m-d H:i:s');
@@ -122,7 +116,6 @@ try {
             if ($pdo->inTransaction()) $pdo->rollBack();
             error_log('BOOKILI campaign recipient ' . $recipient['id'] . ' delivery failed: ' . $mailError->getMessage());
             $attempt = (int) $recipient['attempts'];
-            $backoff = [15, 60, 360, 1440][min(max($attempt - 1, 0), 3)];
             $status = $attempt >= 5 ? 'failed' : 'retry';
             $pdo->prepare(
                 'UPDATE marketing_campaign_recipients
@@ -130,7 +123,7 @@ try {
                  WHERE id = :id AND status = \'sending\' AND attempts = :attempts AND locked_at = :locked_at'
             )->execute([
                 'status' => $status,
-                'send_after' => $now->modify('+' . $backoff . ' minutes')->format('Y-m-d H:i:s'),
+                'send_after' => bookili_mail_retry_at($now, $attempt),
                 'error' => 'Échec de préparation ou d’envoi de l’e-mail (tentative ' . $attempt . '/5).',
                 'id' => $recipient['id'],
                 'attempts' => $attempt,

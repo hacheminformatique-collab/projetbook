@@ -96,7 +96,7 @@ function bookili_public_salon(PDO $pdo, int $salonId, bool $lock = false): array
 {
     $statement = $pdo->prepare(
         "SELECT s.id, s.name, s.wilaya_code, s.city, s.address, s.phone_number, s.is_public,
-                s.booking_message, s.public_description
+                s.booking_message, s.public_description, s.waitlist_enabled
          FROM salons s
          INNER JOIN professional_profiles p ON p.id = s.professional_profile_id
          INNER JOIN accounts a ON a.id = p.account_id
@@ -152,24 +152,29 @@ function bookili_selected_services(PDO $pdo, int $salonId, array $serviceIds): a
     }
     $services = [];
     $seen = [];
-    $duration = 0;
-    $price = 0;
     foreach ($serviceIds as $value) {
         $id = bookili_id($value);
         if (isset($seen[$id])) bookili_json_response(422, ['error' => 'Une prestation ne peut être ajoutée qu’une fois.']);
         $seen[$id] = true;
-        $service = bookili_service($pdo, $salonId, $id);
-        $services[] = $service;
-        $duration += (int) $service['duration_minutes'];
-        $price += (int) $service['price_dzd'];
+        $services[] = bookili_service($pdo, $salonId, $id);
     }
-    $name = implode(' + ', array_column($services, 'name'));
-    if ($duration > 1440 || $price > 10000000 || strlen($name) > 180) {
+    $selection = bookili_combined_services($services);
+    if (!$selection) {
         bookili_json_response(422, ['error' => 'Le cumul des prestations dépasse les limites autorisées.']);
     }
+    return $selection;
+}
+
+function bookili_combined_services(array $services): ?array
+{
+    if (!$services || count($services) > 6) return null;
+    $duration = array_sum(array_column($services, 'duration_minutes'));
+    $price = array_sum(array_column($services, 'price_dzd'));
+    $name = implode(' + ', array_column($services, 'name'));
+    if ($duration > 1440 || $price > 10000000 || strlen($name) > 180) return null;
     return [
         'id' => (int) $services[0]['id'], 'name' => $name, 'duration_minutes' => $duration,
-        'price_dzd' => $price, 'services' => $services, 'serviceIds' => array_keys($seen),
+        'price_dzd' => $price, 'services' => $services, 'serviceIds' => array_map('intval', array_column($services, 'id')),
     ];
 }
 

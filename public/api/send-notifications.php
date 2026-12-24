@@ -8,6 +8,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/booking.php';
 require_once __DIR__ . '/mailer.php';
+require_once __DIR__ . '/waitlist-notifications.php';
 
 try {
     $configuration = bookili_configuration();
@@ -116,9 +117,8 @@ try {
             if ($pdo->inTransaction()) $pdo->rollBack();
             error_log('BOOKILI notification ' . $email['id'] . ' delivery failed: ' . $mailError->getMessage());
             $attempt = (int) $email['attempts'];
-            $backoff = [15, 60, 360, 1440][min(max($attempt - 1, 0), 3)];
             $status = $attempt >= 5 ? 'failed' : 'retry';
-            $retryAt = $now->modify('+' . $backoff . ' minutes')->format('Y-m-d H:i:s');
+            $retryAt = bookili_mail_retry_at($now, $attempt);
             $pdo->prepare(
                 'UPDATE notification_outbox
                  SET status = :status, send_after = :send_after, locked_at = NULL, last_error = :last_error
@@ -136,8 +136,11 @@ try {
     }
 
     fwrite(STDOUT, "BOOKILI : {$sent} envoyé(s), {$retried} en attente de reprise, {$skipped} obsolète(s).\n");
+    $alerts = bookili_send_waitlist_alerts($pdo, $sender);
+    if ($alerts) fwrite(STDOUT, "Liste d’attente : {$alerts} alerte(s) envoyée(s).\n");
     exit(0);
 } catch (Throwable $error) {
+    if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
     error_log('BOOKILI notification worker failed: ' . $error->getMessage());
     fwrite(STDERR, "BOOKILI : le traitement des e-mails a échoué. Vérifiez le journal PHP.\n");
     exit(1);

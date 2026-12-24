@@ -101,6 +101,21 @@ function bookili_create_client(PDO $pdo, int $salonId, array $client, bool $manu
     return $id;
 }
 
+function bookili_booking_client(PDO $pdo, int $salonId, int $clientId): int
+{
+    $statement = $pdo->prepare(
+        "SELECT a.id FROM accounts a INNER JOIN salon_clients sc ON sc.client_id = a.id
+         WHERE a.id = ? AND sc.salon_id = ? AND sc.merged_into IS NULL AND sc.deleted_at IS NULL
+         AND a.role = 'client' AND a.status = 'active' FOR UPDATE"
+    );
+    $statement->execute([$clientId, $salonId]);
+    if (!$statement->fetchColumn()) {
+        $pdo->rollBack();
+        bookili_json_response(404, ['error' => 'Client introuvable ou compte indisponible.']);
+    }
+    return $clientId;
+}
+
 function bookili_salon_client_list(PDO $pdo, int $salonId, string $query, int $page, string $view): array
 {
     $agenda = $view === 'agenda';

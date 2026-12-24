@@ -2,6 +2,7 @@ import { Link, Route, Routes, useLocation, useNavigate, useSearchParams } from "
 import { useEffect, useRef, useState } from "react";
 import { algerianWilayas, beautyCategories, getWilayaName, isWilayaCode } from "./data/algerian-wilayas.js";
 import { Appointments, ClientFavorites, DirectoryResults, SalonPage } from "./Booking.jsx";
+import Waitlist from "./Waitlist.jsx";
 import ProfessionalSpace from "./Professional.jsx";
 import PasswordReset from "./PasswordReset.jsx";
 import { apiRequest, apiUrl, appointmentDate, serviceCategories } from "./api-client.js";
@@ -1186,6 +1187,7 @@ function ClientAccount() {
         {loading && <p>Chargement de votre compte…</p>}
         {profile && (
           <>
+            <Waitlist csrfToken={csrfToken} />
             <Appointments csrfToken={csrfToken} />
             <ClientFavorites csrfToken={csrfToken} />
             <section className="client-card" aria-labelledby="client-profile-title">

@@ -143,8 +143,18 @@ try {
     );
     $statement->execute(['id' => $salon['id']]);
     $displaySettings = $statement->fetch();
+    $waiting = 0;
+    if ($salon['waitlist_enabled'] && $day >= bookili_now()->setTime(0, 0)) {
+        $statement = $pdo->prepare(
+            "SELECT COUNT(*) FROM waitlist_entries w INNER JOIN accounts a ON a.id = w.client_id
+             WHERE w.salon_id = ? AND w.requested_date = ? AND a.status = 'active'"
+        );
+        $statement->execute([$salon['id'], $day->format('Y-m-d')]);
+        $waiting = (int) $statement->fetchColumn();
+    }
     bookili_json_response(200, [
         'salonId' => (int) $salon['id'], 'date' => $day->format('Y-m-d'),
+        'waitlistCount' => $waiting,
         'hours' => $hours ?: null, 'closed' => $closed, 'staff' => $staff,
         'staffAbsences' => $staffAbsences, 'appointments' => $appointments, 'services' => $services,
         'displaySettings' => [

@@ -13,6 +13,58 @@ spec.loader.exec_module(booking)
 Client, expect = booking.Client, booking.expect
 
 
+def check_prices(professional, other_pro, client, service_id, alternate_id):
+    path = "professional-services.php"
+    history = path + "?view=history"
+    expect(client.request(history), 403)
+    assert not expect(other_pro.request(history), 200)["history"]
+    first = expect(professional.request(history), 200)["history"]
+    assert len(first) == 1 and first[0]["operation"] == "edit"
+    assert first[0]["changes"][0]["oldPrice"] == 1500 and first[0]["changes"][0]["newPrice"] == 3000
+
+    def catalog():
+        return {s["id"]: s for s in expect(professional.request(path), 200)["services"]}
+
+    rows = catalog()
+    items = [{"id": s["id"], "version": s["catalog_version"]} for s in rows.values()]
+    preview = {"action": "preview_prices", "operation": "percent", "amount": 1250, "items": items}
+    expect(professional.request(path, preview, csrf=False), 403)
+    expect(client.request(path, preview), 403)
+    expect(other_pro.request(path, preview), 409)
+    for invalid in ([], [items[0], items[0]], [{"id": service_id, "version": True}], ["bad"]):
+        expect(professional.request(path, {**preview, "items": invalid}), 422)
+    for kind, amount in (("percent", -10001), ("delta", -1501), ("delta", 10000000), ("set", -1), ("set", 1.25)):
+        expect(professional.request(path, {**preview, "operation": kind, "amount": amount}), 422)
+    changes = expect(professional.request(path, preview), 200)["changes"]
+    assert [(s["oldPrice"], s["newPrice"]) for s in changes] == [(1500, 1688), (2000, 2250), (3000, 3375)]
+    assert not changes[0]["active"] and catalog() == rows
+    assert expect(professional.request(history), 200)["history"] == first
+    apply = {**preview, "action": "apply_prices", "requestKey": str(uuid.uuid4())}
+    expect(professional.request(path, {**apply, "requestKey": ""}), 422)
+    expect(professional.request(path, apply), 200)
+    expect(professional.request(path, apply), 200)
+    expect(professional.request(path, {**apply, "amount": 200}), 409)
+    current = catalog()
+    assert [s["price_dzd"] for s in current.values()] == [1688, 2250, 3375]
+    assert not current[items[0]["id"]]["is_active"]
+    saved = expect(professional.request(history), 200)["history"]
+    assert len(saved) == 2 and len(saved[0]["changes"]) == 3
+    assert {s["id"]: s["newPrice"] for s in saved[0]["changes"]} == {i: s["price_dzd"] for i, s in current.items()}
+    assert not expect(other_pro.request(history), 200)["history"]
+    edit = {"name": "Soin renommé", "category": "institut", "duration": 45, "price": 2250,
+            "isActive": True, "id": alternate_id}
+    expect(professional.request(path, {**edit, "expectedVersion": rows[alternate_id]["catalog_version"]}), 409)
+    updated = [{"id": i, "version": s["catalog_version"]} for i, s in current.items()]
+    decrease = {**preview, "items": updated, "operation": "delta", "amount": -500}
+    assert expect(professional.request(path, decrease), 200)["changes"][0]["newPrice"] == 1188
+    expect(professional.request(path, {**edit, "expectedVersion": current[alternate_id]["catalog_version"]}), 200)
+    expect(professional.request(path, {**decrease, "action": "apply_prices", "requestKey": str(uuid.uuid4())}), 409)
+    assert catalog()[service_id] == current[service_id]
+    assert expect(professional.request(history), 200)["history"] == saved
+    fixed = {**preview, "operation": "set", "amount": 0, "items": [updated[0]]}
+    assert expect(professional.request(path, fixed), 200)["changes"][0]["newPrice"] == 0
+
+
 def main():
     guest, admin = Client(), Client()
     admin.token()
@@ -342,6 +394,7 @@ def main():
     expect(professional.request("professional-services.php", {
         **service_payload, "id": int(service["id"]), "name": "Coupe modifiée", "duration": 45, "price": 3000,
     }), 200)
+    check_prices(professional, other_pro, client, service["id"], alternate["id"])
     frozen_booking = next(item for item in expect(client.request("appointments.php"), 200)["appointments"] if int(item["id"]) == booked_id)
     assert frozen_booking["services"] == expected_details
     expect(client.request("appointments.php", {"action": "cancel", "appointmentId": booked_id, "expectedVersion": 1}), 200)

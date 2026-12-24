@@ -141,7 +141,12 @@ toutes les migrations à jour.
 Le test `tests/professional-agenda.py` vérifie les notes privées, les droits
 par salon, la recherche et la création de clients, le cumul de prestations,
 les créneaux, les absences individuelles et l’encaissement unique lié au
-rendez-vous ; il exige également une base jetable neuve et les mêmes variables.
+rendez-vous. Il couvre aussi l’aperçu des tarifs, les arrondis, l’historique,
+les conflits de version et la reprise après une réponse perdue.
+`tests/waitlist.py` vérifie l’activation par salon, les inscriptions concurrentes,
+les propositions après déplacement ou annulation, les compétences, les
+absences et le retrait des demandes. Chacun exige une base jetable neuve et
+les mêmes variables. Utilisez plusieurs processus PHP pour les tests concurrents.
 Pour vérifier la navigation au clavier avec des réponses API simulées, exécutez
 `npm run build -- --base=/masalledereception/` puis `node tests/agenda-keyboard.mjs`
 sur une machine disposant de Google Chrome. Le test n'accède à aucune base réelle.
@@ -157,7 +162,8 @@ vérifie dans la même installation jetable les détails absents et incomplets
 avant encaissement. Ce test modifie temporairement des données.
 Après `tests/professional-agenda.py`, `BOOKILI_DISPOSABLE_TEST=1 php tests/notification-worker.php`
 teste les livraisons, reprises et traitements concurrents avec une boîte aux
-lettres simulée. Il modifie la file d'attente et nécessite impérativement la
+lettres simulée, y compris les alertes de liste d’attente et leurs liens
+de réservation. Il modifie la file d'attente et nécessite impérativement la
 même base jetable, PDO MySQL et `BOOKILI_CONFIG_PATH` configuré pour le test.
 Sur une autre base jetable préparée par `tests/professional-agenda.py`,
 `BOOKILI_DISPOSABLE_TEST=1 BOOKILI_TEST_URL=http://localhost:8765 php tests/notification-admin.php`
@@ -256,16 +262,19 @@ migrations à importer dans phpMyAdmin est :
 `database/migrations/033_appointment_no_show.sql`, puis
 `database/migrations/034_client_favorites.sql`, puis
 `database/migrations/035_salon_clients_and_skills.sql`, puis
-`database/migrations/036_client_fields_and_agenda.sql`. Les nouvelles
+`database/migrations/036_client_fields_and_agenda.sql`, puis
+`database/migrations/037_service_prices_and_waitlist.sql`. Les nouvelles
 installations utilisent directement `database/schema.sql`.
 
-Après sauvegarde, suspendre les prises de rendez-vous pendant la mise à jour.
+Après sauvegarde, suspendre les prises de rendez-vous et les modifications
+du catalogue pendant la mise à jour.
 La **035** initialise le fichier de chaque salon à partir de ses rendez-vous
-sans fusion ni restriction des collaborateurs. Une fois la base à jour jusqu’à
-la 035, appliquer la **036 uniquement si elle manque**, puis téléverser le
-contenu actualisé de `dist/` (interface et API ensemble). La 036 ajoute la
-corbeille, les champs privés, l’ordre et les couleurs sans activer de réglage
-par défaut. **Ne pas rejouer la 036** : elle ajoute des colonnes et un index.
+sans fusion ni restriction des collaborateurs. La **036** ajoute la corbeille,
+les champs privés, l’ordre et les couleurs. Sur une base à jour jusqu’à la
+036, appliquer **uniquement la 037 si elle manque**, puis téléverser le
+contenu actualisé de `dist/` (interface et API ensemble). La 037 initialise
+l’historique des tarifs sans changer les prix et laisse la liste d’attente
+désactivée. **Ne pas rejouer la 036 ni la 037** : elles ajoutent des colonnes.
 Si le contrôle ci-dessous signale des rattachements manquants, seule la 035
 peut être relancée pour les compléter sans modifier les fiches existantes.
 
@@ -337,7 +346,8 @@ processus Node.js à maintenir sur le serveur.
 
 Pour les e-mails, créez dans cPanel une adresse d'expédition sur votre domaine,
 puis renseignez `mail_from` et `mail_from_name` dans
-`bookili-config.php` (hors de `public_html`). Pour les campagnes, ajoutez aussi
+`bookili-config.php` (hors de `public_html`). Pour les campagnes et les alertes
+de liste d’attente, ajoutez aussi
 `public_url` avec l’URL HTTPS publique exacte de BOOKILI, sous-dossier compris
 (par exemple `https://exemple.dz/masalledereception`). Les campagnes ne ciblent
 que les clients actifs ayant explicitement coché leur consentement ; celui-ci
@@ -383,6 +393,14 @@ Ajoutez des tâches cron cPanel, par exemple :
 */15 * * * * /usr/local/bin/php /home/UTILISATEUR_CPANEL/public_html/api/send-notifications.php
 */15 * * * * /usr/local/bin/php /home/UTILISATEUR_CPANEL/public_html/api/send-campaigns.php
 ```
+
+**Liste d’attente :** `send-notifications.php` traite les demandes après les
+e-mails de rendez-vous. Aucun cron supplémentaire n’est nécessaire. À chaque
+passage, le script supprime les demandes des jours passés, examine jusqu’à
+250 demandes et tente jusqu’à 25 alertes. Il revérifie la disponibilité juste
+avant l’envoi. Si le transport refuse le message, les reprises sont espacées
+de 15 min, 1 h, 6 h puis 24 h, tant que la demande reste valable. Une place
+reprise entre deux passages peut ne pas déclencher d’alerte.
 
 Les cartes cadeaux sont utilisables uniquement dans le salon émetteur ; le code
 complet n’est montré qu’une seule fois à l’émission. Les abonnements BOOKILI
@@ -528,6 +546,31 @@ connexion. Le client peut aussi choisir une personne précise. Si la journée
 est complète, la prochaine disponibilité est proposée jusqu’à J+60, pour les
 mêmes prestations et, le cas échéant, le même collaborateur. Choisir la
 suggestion ne confirme pas le rendez-vous.
+
+**Liste d’attente.** Le salon peut l’activer ou la mettre en pause depuis
+**Réglages → Liste d’attente** ou **Agenda → Liste d’attente**. Le client peut
+s’inscrire après connexion lorsqu’aucun horaire ne reste libre mais que la
+journée permettrait cette sélection sans les rendez-vous déjà pris. Les
+fermetures, pauses, absences et compétences restent prises en compte. Le
+choix porte sur une date, une à six prestations et, éventuellement, un
+collaborateur. Une demande identique ou un rendez-vous à venir déjà confirmé
+pour ces prestations ce jour-là empêche une nouvelle inscription dans ce salon.
+
+En s’inscrivant en ligne, le client communique son nom et son téléphone au
+salon et demande **une alerte par e-mail**, sans inscription aux campagnes.
+Dans **Mon compte → Mes listes d’attente**, il peut actualiser les propositions
+ou quitter la liste sans annuler de rendez-vous. Le lien d’une proposition
+préremplit le formulaire : **il ne bloque pas le créneau**. L’horaire, la
+durée et le tarif sont contrôlés à la confirmation. La prise ou le déplacement
+d’un RDV correspondant retire la demande, quel que soit l’ordre des prestations.
+
+Au téléphone, ouvrir un nouveau RDV dans l’agenda avec un client du fichier.
+Si la journée est complète pour la sélection, inscrire le client avec son accord.
+Cette saisie ne déclenche **aucun e-mail automatique de liste d’attente**.
+Le compteur de l’agenda ouvre les demandes. Depuis la liste, appeler le client
+et préparer le RDV si sa fiche est active dans le salon ; sinon le client peut
+confirmer depuis son compte sur la page publique. Mettre la liste en pause
+suspend inscriptions, propositions et alertes sans effacer les demandes en cours.
 
 Si le client doit se connecter avant de confirmer, un récapitulatif lui permet de
 vérifier les choix retrouvés ou de les modifier. Si le créneau a disparu, il
@@ -685,6 +728,18 @@ informations d’identité du compte BOOKILI.
 - **Dupliquer** ouvre une copie modifiable et masquée par défaut. Elle n’est
   créée qu’à l’enregistrement, sans modifier l’original. Pour les collaborateurs
   ayant une liste de compétences, affecter la nouvelle prestation si nécessaire.
+- **Modifier les tarifs en masse** dans **Réglages → Prestations** permet
+  de filtrer par catégorie ou nom, puis de sélectionner les prestations.
+  Les prestations masquées sont exclues par défaut. Augmenter ou diminuer
+  en DA ou en pourcentage, ou fixer un tarif commun. Le nouveau prix est
+  arrondi au dinar le plus proche (1 500 DA + 12,5 % → 1 688 DA).
+  L’aperçu ne modifie rien. À la confirmation, un conflit de version ou
+  un prix hors limites bloque tout le lot. En cas de réponse incertaine,
+  **Réessayer** renvoie la même demande sans appliquer deux fois la variation.
+- **Historique des tarifs** affiche les anciens et nouveaux prix par opération,
+  y compris les modifications individuelles depuis la migration 037. Un
+  changement de catalogue ne réécrit ni les RDV déjà pris ni les ventes.
+  Une modification explicite de RDV utilise toujours les tarifs en vigueur.
 - **Organiser les prestations** et **Organiser l’équipe** permettent de déplacer
   chaque ligne avec les flèches puis d’enregistrer l’ordre. Les éléments
   masqués ou inactifs conservent leur place sans redevenir réservables. Cet
@@ -875,5 +930,6 @@ base ayant déjà reçu la première version du schéma MySQL, appliquez
 `database/migrations/033_appointment_no_show.sql` et
 `database/migrations/034_client_favorites.sql` et
 `database/migrations/035_salon_clients_and_skills.sql` et
-`database/migrations/036_client_fields_and_agenda.sql`, dans cet ordre,
+`database/migrations/036_client_fields_and_agenda.sql` et
+`database/migrations/037_service_prices_and_waitlist.sql`, dans cet ordre,
 uniquement si ces migrations ne sont pas déjà appliquées.

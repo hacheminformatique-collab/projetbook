@@ -4,6 +4,7 @@ import { apiRequest, apiUrl, algerianDate, appointmentDate, priceLabel, weekDays
 import { createBookingCalendarEvent } from "./lib/booking-calendar.js";
 import { validAppointmentPrice, validAppointmentServiceDetails, validAppointmentVersion, validServiceDetails } from "./lib/appointment-services.js";
 import { getWilayaName } from "./data/algerian-wilayas.js";
+import { JoinWaitlist } from "./Waitlist.jsx";
 
 function useFavorites(csrfToken) {
   const [salons, setSalons] = useState(null);
@@ -341,6 +342,7 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
   const [staffMembers, setStaffMembers] = useState([]);
   const [staffBySlot, setStaffBySlot] = useState({});
   const [nextSlot, setNextSlot] = useState(null);
+  const [waitlistAvailable, setWaitlistAvailable] = useState(false);
   const [date, setDate] = useState(initialSelection.date);
   const [time, setTime] = useState("");
   const [slots, setSlots] = useState([]);
@@ -391,6 +393,7 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
     setSlots([]);
     setStaffBySlot({});
     setNextSlot(null);
+    setWaitlistAvailable(false);
     setSlotError("");
     if (!serviceKey || !date) {
       setLoading(false);
@@ -424,6 +427,7 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
         }
         setStaffBySlot(result.staffBySlot || {});
         setSlots(result.slots);
+        setWaitlistAvailable(result.waitlistAvailable === true);
         const requestedTime = timeToRestore.current;
         timeToRestore.current = "";
         if (requestedTime) {
@@ -568,6 +572,13 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
             <strong>{slotLabel(nextSlot)} →</strong>
             {nextSlot.staffId && <span>Avec {staffMembers.find((member) => String(member.id) === String(nextSlot.staffId))?.name}</span>}
           </button>}
+          {!appointmentId && waitlistAvailable && (client
+            ? <JoinWaitlist key={`${date}:${serviceKey}:${staffId}`} csrfToken={session.csrfToken} salonId={salonId}
+              serviceIds={serviceIds} date={date} staffId={staffId} busy={saving} setBusy={setSaving} onAvailable={(text) => {
+                setTimeRestoreNotice(text);
+                setRefresh((value) => value + 1);
+              }} />
+            : !session?.authenticated && <p className="field-hint">Après connexion, vous pourrez demander une alerte pour cette journée sans réserver automatiquement.</p>)}
         </div>}
         {slots.length > 0 && <fieldset className="booking-time-picker" disabled={saving || loading}>
           <legend>Horaire · {slots.length} créneaux disponibles</legend>
@@ -607,7 +618,9 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
         <div className="booking-actions">
           {client ? <button className="auth-submit" disabled={!canConfirm} type="submit">{saving ? "Enregistrement…" : appointmentId ? "Confirmer la modification" : "Confirmer le rendez-vous"}</button> : (
             <>
-              <Link className="auth-submit inline-link booking-primary-link" to={`/compte?retour=${encodeURIComponent(returnTo)}`} state={{ directory: state?.directory }}>Connexion ou inscription pour continuer</Link>
+              <Link className="auth-submit inline-link booking-primary-link" to={`/compte?retour=${encodeURIComponent(returnTo)}`} state={{ directory: state?.directory }}>
+                {waitlistAvailable && !appointmentId && !session?.authenticated ? "Connexion ou inscription pour la liste d’attente" : "Connexion ou inscription pour continuer"}
+              </Link>
               {!session?.authenticated && <p className="field-hint">Connectez-vous aussi pour ajouter cet établissement à vos favoris.</p>}
               {time && <p className="field-hint">Vos choix seront conservés si le créneau est toujours disponible.</p>}
             </>

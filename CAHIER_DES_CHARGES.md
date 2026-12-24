@@ -12,7 +12,7 @@ maquettes mobiles dans ce lot.
 
 | Captures | Présent dans BOOKILI | Écart ou décision |
 | --- | --- | --- |
-| 2 · Agenda | Grille par collaborateur, ordre et couleurs personnalisables, calendrier, jour/semaine sur PC, filtres, pauses, absences, création et déplacement. Les préférences restent actives entre rubriques. | Conserver la vue jour sur mobile. |
+| 2 · Agenda | Grille par collaborateur, ordre et couleurs personnalisables, calendrier, jour/semaine sur PC, filtres, pauses, absences, création, déplacement et compteur de liste d’attente. Les préférences restent actives entre rubriques. | Conserver la vue jour sur mobile. |
 | 3–4 · Encaissement | Menu latéral groupé, ticket produits/prestations, reprise du panier local, tickets en attente, encaissement depuis le RDV. | Permettre d’ajouter un produit au RDV sans modifier ses prestations. Étudier rattachement client et montant libre. |
 | 5–7 · Transactions | Journal, règlements, fond de caisse, dépôts, retraits et remises en banque. | Comparer le comptage réel au solde attendu et clôturer une session. |
 | 8 · Échéances | Enregistrement des règlements déjà reçus. | Gérer les échéances, paiements partiels, soldes, impayés et exports sans débit bancaire. |
@@ -25,13 +25,13 @@ maquettes mobiles dans ce lot.
 | 33–35 · Clients | Création avec ou sans RDV, recherche, notes, historique, fusion réversible par salon, corbeille avec recherche et restauration, RDV depuis la fiche et accès direct sur mobile. | Séparer les fiches fusionnées avant suppression. Aucun RDV annulé ni compte supprimé. |
 | 36–40 · Avis | La modération existante porte sur le contenu du salon, pas les avis. | Dépôt, modération, motifs de refus, réponse et statistiques par prestation et collaborateur. |
 | 41–46 · Analyse clients | Dépenses et fréquence individuelles sur les visites avec vente. | Classements par période, distinction prestation/revente, nouveaux clients par origine et répartition géographique. |
-| 47–49 · Agenda | Catalogue, collaborateurs, compétences, horaires, ordre et couleurs de l’équipe et des prestations, duplication de prestation, visibilité et aperçu du RDV, bouton d’ajout. | Réordonner les informations dans les blocs de RDV ; prévoir aperçu et historique des changements de tarifs en masse. |
+| 47–49 · Agenda | Catalogue, collaborateurs, compétences, horaires, ordre et couleurs de l’équipe et des prestations, duplication, tarifs en masse avec aperçu et historique, visibilité et aperçu du RDV, bouton d’ajout. | Réordonner les informations dans les blocs de RDV. |
 | 50–51 · Catalogue | Gestion des produits et des prestations. | Contenus de marque uniquement après accord des partenaires ; ne pas importer les médias des références. |
 | 52–56 · Paramètres caisse | Cartes en salon et modes de règlement prédéfinis. | Remises en DA ou %, fidélité, forfaits, cures et modes personnalisés. L’achat en ligne reste en attente. |
 | 57–60 · Établissement | Coordonnées, visibilité, message, descriptif, galerie modérée et couverture. | Lien CGV, recadrage et téléchargement ; localisation sur carte à cadrer. |
 | 61 · Notifications | Envois transactionnels et suivi des échecs côté administration. | Préférences par événement, destinataires et cloche mobile. |
 | 62–64 · Horaires | Horaires hebdomadaires, pauses, fermetures et affichage de la journée complète. | Horaires exceptionnels partiels, plage d’affichage personnalisée et activation des réservations indépendante de la publication. |
-| 65–68 · Réservation | Fenêtre commune de 60 jours, premier collaborateur disponible et suggestion du prochain créneau libre. | Paramétrer délais, annulation, fréquence par prestation, jours fériés en Algérie et liste d’attente. |
+| 65–68 · Réservation | Fenêtre commune de 60 jours, premier collaborateur disponible, suggestion du prochain créneau libre et liste d’attente activable par salon. | Paramétrer délais, annulation, fréquence par prestation et jours fériés en Algérie. |
 | 69–71 · Accès | Compte professionnel et équipe de planning distincts. | Comptes employés, permissions et révocation des sessions ; intégrations Google/Meta séparées. |
 | 72 · RDV annulés | Annulation et historique client. | Journal des RDV annulés sur 30 jours et reprise avec nouveau contrôle des disponibilités. Le journal des ventes annulées ne le remplace pas. |
 | 73–78 · RDV | Non-présentations et taux de retour, filtre par équipe, statistiques accessibles sur PC et mobile. | Distinguer origine en ligne/en salon, nouveaux clients, tranches horaires et détail des absences par prestation et collaborateur. |
@@ -54,7 +54,7 @@ règles de calcul pour BOOKILI.
 
 1. Comparaison des références reçues : synthèse ci-dessus ; fidélité sur appareils réels à confirmer.
 2. Ergonomie : navigation, panier, recherche, progression, nouvelle réservation depuis l’historique, disponibilités, favoris et raccourcis de l’agenda intégrés. Restent les alertes métier (stock faible, impayés, notifications).
-3. Agenda et fichier clients : création sans RDV, réservation depuis la fiche, fusion et suppression réversibles, champs privés, compétences, ordre, couleurs et duplication intégrés. Restent notamment les avis et leur modération, l’analyse clients, les changements de tarifs en masse avec historique et la liste d’attente.
+3. Agenda et fichier clients : création sans RDV, réservation depuis la fiche, fusion et suppression réversibles, champs privés, compétences, ordre, couleurs, duplication, tarifs en masse avec historique et liste d’attente intégrés. Restent notamment les avis et leur modération, l’analyse clients, l’ordre des informations dans les blocs et la reprise des RDV annulés.
 4. Caisse : ventes mixtes liées aux RDV, échéances, remises, fidélité, forfaits et justificatifs adaptés à l’Algérie.
 5. Statistiques et réglages : indicateurs du PDF, occupation et paramètres de réservation.
 6. Administration : accès employés, notifications, consultation des paiements et factures côté professionnel, règles d’abonnement avant automatisation.
@@ -189,6 +189,22 @@ et prestations. À disponibilité égale, l’ordre de l’équipe départage le
 collaborateurs. La couleur de la première prestation prime sur celle du
 collaborateur. Une duplication prépare une nouvelle prestation masquée par
 défaut et exige un enregistrement explicite, sans modifier l’original.
+
+La migration `037_service_prices_and_waitlist.sql` s’applique une seule fois
+après la 036. Le catalogue permet un ajustement en DA ou en pourcentage,
+ou un prix commun. L’aperçu montre les différences après arrondi au dinar.
+Les changements confirmés sont historisés par salon sans réécrire les RDV
+ni les ventes. En cas de modification concurrente, revoir le catalogue avant
+de confirmer une nouvelle proposition.
+
+La liste d’attente est désactivée par défaut. Une journée complète peut
+donner lieu à une demande si les horaires, pauses, compétences et absences
+permettent un créneau en cas de désistement. Le salon peut inscrire un client
+du fichier et le rappeler. Une inscription en ligne demande une seule alerte
+transactionnelle via le cron existant `send-notifications.php`. La proposition
+prépare un RDV sans le réserver. La confirmation d’un RDV correspondant
+retire la demande ; sinon elle peut être retirée ou expire à la fin du jour
+demandé. Vérifier la réception réelle et le lien HTTPS sur l’hébergement.
 
 ## Paiements à garder en attente
 

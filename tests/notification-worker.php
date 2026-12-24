@@ -147,6 +147,49 @@ try {
     check(row($pdo, $raceId)['status'] === 'sent', 'Reclaimed notification was not delivered.');
     check(substr_count(file_get_contents($mailbox), '--- BOOKILI TEST MESSAGE ---') === 6, 'A reclaimed notification was delivered more than once.');
     echo "Notification worker delivery, retry and concurrent lease recovery checks passed.\n";
+
+    $day = bookili_now()->modify('+15 days')->format('Y-m-d');
+    $pdo->prepare(
+        "INSERT INTO waitlist_entries (salon_id, client_id, requested_date, joined_by_salon, created_at, mail_after)
+         SELECT salon_id, client_id, ?, 0, NOW(), '2000-01-01' FROM appointments WHERE id = ?"
+    )->execute([$day, $confirmation['appointment_id']]);
+    $entryId = (int) $pdo->lastInsertId();
+    $pdo->prepare(
+        'INSERT INTO waitlist_services (entry_id, position, service_id)
+         SELECT ?, position, service_id FROM appointment_services WHERE appointment_id = ?'
+    )->execute([$entryId, $confirmation['appointment_id']]);
+    $before = file_get_contents($mailbox);
+    finishWorker(startWorker());
+    check(file_get_contents($mailbox) === $before, 'Waitlist is disabled by default.');
+    $pdo->exec('UPDATE salons SET is_public = 1, waitlist_enabled = 1');
+    putenv('BOOKILI_TEST_MAIL_FAIL=1');
+    finishWorker(startWorker());
+    check((int) $pdo->query('SELECT mail_attempts FROM waitlist_entries')->fetchColumn() === 1, 'Missing waitlist retry.');
+    putenv('BOOKILI_TEST_MAIL_FAIL=0');
+    finishWorker(startWorker());
+    check(file_get_contents($mailbox) === $before, 'Waitlist retry ignored backoff.');
+    $pdo->exec("UPDATE waitlist_entries SET mail_after = '2000-01-01'");
+    $pdo->prepare("INSERT INTO salon_closures (salon_id, closure_date) SELECT salon_id, ? FROM waitlist_entries")->execute([$day]);
+    finishWorker(startWorker());
+    check(file_get_contents($mailbox) === $before, 'A closed day generated an offer.');
+    $pdo->prepare('DELETE FROM salon_closures WHERE closure_date = ?')->execute([$day]);
+    $workers[] = startWorker();
+    $workers[] = startWorker();
+    while ($workers) finishWorker(array_shift($workers));
+    finishWorker(startWorker());
+    $offer = substr(file_get_contents($mailbox), strlen($before));
+    check(substr_count($offer, '--- BOOKILI TEST MESSAGE ---') === 1, 'Expected exactly one waitlist e-mail.');
+    check(preg_match('~/salons/[0-9]+\?serviceIds=[0-9]+%2C[0-9]+&date=' . $day . '&time=09%3A00&staffId=[0-9]+~', $offer) === 1,
+        'The waitlist link must restore all services, date, time and assigned collaborator.');
+    check(!str_contains($offer, 'text/calendar') && str_contains($offer, 'n’est pas réservé'), 'An offer should not look like a booking.');
+    $pdo->exec("UPDATE waitlist_entries SET joined_by_salon = 1, notified_at = NULL, mail_after = '2000-01-01'");
+    finishWorker(startWorker());
+    check(file_get_contents($mailbox) === $before . $offer, 'A manual request must not send a client alert.');
+    $pdo->exec("UPDATE waitlist_entries SET requested_date = '2000-01-01'");
+    finishWorker(startWorker());
+    check(!$pdo->query('SELECT COUNT(*) FROM waitlist_entries')->fetchColumn()
+        && !$pdo->query('SELECT COUNT(*) FROM waitlist_services')->fetchColumn(), 'Expired requests were not removed.');
+    echo "Waitlist delivery, closure checks, retry and concurrent dispatch passed.\n";
 } finally {
     if ($lockPdo->inTransaction()) $lockPdo->rollBack();
     foreach ($workers as $worker) {

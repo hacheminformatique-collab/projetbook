@@ -6,6 +6,7 @@ import { validAppointmentPrice, validAppointmentServiceDetails, validAppointment
 import { ClientFields, ClientProfile, emptyClient } from "./ProfessionalClients.jsx";
 import { useClientDraft, useClientFields } from "./ClientCustomFields.jsx";
 import { ColorMark } from "./AgendaCatalogControls.jsx";
+import { JoinWaitlist } from "./Waitlist.jsx";
 
 function StaffOptions({ members }) {
   return members.map((item) => <option key={item.id} value={item.id} disabled={item.is_absent || item.is_qualified === false}>
@@ -308,18 +309,27 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
   const [newClient, setNewClient] = useState(!!initial?.newClient);
   const [clientForm, setClientForm] = useState(emptyClient);
   const config = useClientFields(newClient);
-  const [serviceIds, setServiceIds] = useState([]);
-  const [staffId, setStaffId] = useState(initial?.staffId && agenda.staff.some((item) => String(item.id) === String(initial.staffId)) ? String(initial.staffId) : "");
+  const activeStaff = agenda.staff.filter((item) => Number(item.is_active));
+  const initialStaff = initial?.staffId && activeStaff.some((item) => String(item.id) === String(initial.staffId)) ? String(initial.staffId) : "";
+  const initialServices = initial?.serviceIds?.map(String) ?? [];
+  const missingService = initialServices.some((id) => !agenda.services.some((item) => String(item.id) === id));
+  const proposalError = missingService ? "La prestation demandée n’est plus disponible. Vérifiez la sélection avec le client."
+    : initialServices.length && initial.staffId && !initialStaff ? "Le collaborateur proposé n’est plus disponible. Vérifiez les horaires avec le client." : "";
+  const [serviceIds, setServiceIds] = useState(missingService ? [] : initialServices);
+  const [staffId, setStaffId] = useState(initialStaff);
   const [staffOptions, setStaffOptions] = useState([]);
   const [date, setDate] = useState(initial?.date || agenda.date);
-  const [time, setTime] = useState(initial?.time || "");
+  const [time, setTime] = useState(proposalError ? "" : initial?.time || "");
   const [slots, setSlots] = useState([]);
+  const [waitlistAvailable, setWaitlistAvailable] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [loadingSlots, setLoadingSlots] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(proposalError);
+  const [slotNotice, setSlotNotice] = useState("");
+  const proposedTime = useRef(initialServices.length && time);
   const [busy, setBusy] = useState(false);
   const closeRef = useRef(null);
   useClientDraft(clientEditor, newClient && Object.values(clientForm).some(Boolean), busy);
-  const activeStaff = agenda.staff.filter((item) => Number(item.is_active));
   const selectedServices = serviceIds.map((id) => agenda.services.find((item) => String(item.id) === id)).filter(Boolean);
   const total = {
     duration: selectedServices.reduce((sum, item) => sum + Number(item.duration_minutes), 0),
@@ -356,8 +366,11 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
     return () => { clearTimeout(timer); controller.abort(); };
   }, [queryKey, newClient, client]);
 
+  useEffect(() => { setSlotNotice(""); }, [availabilityKey, staffId, date, client, time]);
+
   useEffect(() => {
     setSlots([]);
+    setWaitlistAvailable(false);
     setLoadingSlots(false);
     setStaffOptions(activeStaff);
     if (serviceIds.length === 0) return undefined;
@@ -371,14 +384,19 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
       .then((result) => {
         if (controller.signal.aborted) return;
         setSlots(result.slots);
+        setWaitlistAvailable(result.waitlistAvailable === true);
         setStaffOptions(result.staff || []);
         if (staffId && !result.staff?.some((member) => String(member.id) === staffId && !member.is_absent && member.is_qualified !== false)) setStaffId("");
+        if (proposedTime.current && !result.slots.includes(proposedTime.current)) {
+          setError("Le créneau proposé n’est plus disponible. Vérifiez les horaires avec le client.");
+        }
+        proposedTime.current = null;
         setTime((current) => result.slots.includes(current) ? current : "");
       })
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); })
       .finally(() => { if (!controller.signal.aborted) setLoadingSlots(false); });
     return () => controller.abort();
-  }, [serviceIds.length, availabilityKey, staffId, date, agenda.salonId, activeStaff.length]);
+  }, [serviceIds.length, availabilityKey, staffId, date, agenda.salonId, activeStaff.length, revision]);
 
   async function submit(event) {
     event.preventDefault();
@@ -399,7 +417,13 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
         },
       });
       onCreated(result.message, date);
-    } catch (cause) { setError(cause.message); }
+    } catch (cause) {
+      setError(cause.message);
+      if (cause.status === 409) {
+        setTime("");
+        setRevision((value) => value + 1);
+      }
+    }
     finally { setBusy(false); }
   }
 
@@ -437,11 +461,11 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
         }}>Retour à la recherche</button>
       </section>}
       {client && <div className="agenda-client-selected">
-        <strong>{client.first_name} {client.last_name}</strong><span>{client.phone_number} · {client.email}</span>
-        <button type="button" className="admin-nav-link" onClick={() => setClient(null)}>Changer de client</button>
+        <strong>{client.first_name} {client.last_name}</strong><span>{client.phone_number}{client.email && ` · ${client.email}`}</span>
+        <button type="button" className="admin-nav-link" disabled={busy} onClick={() => setClient(null)}>Changer de client</button>
       </div>}
       {(client || newClient) && <>
-        <fieldset className="agenda-service-picker"><legend>Choisir une ou plusieurs prestations</legend>
+        <fieldset className="agenda-service-picker" disabled={busy}><legend>Choisir une ou plusieurs prestations</legend>
           {agenda.services.map((item) => <label key={item.id}><input type="checkbox" checked={serviceIds.includes(String(item.id))}
             onChange={(event) => {
               setError("");
@@ -451,25 +475,34 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
             <span><ColorMark color={item.agenda_color} />{item.name} · {item.duration_minutes} min · {priceLabel(item.price_dzd)}</span></label>)}
         </fieldset>
         {serviceIds.length > 0 && <p><strong>Total : {total.duration} min · {priceLabel(total.price)}</strong></p>}
-        {activeStaff.length > 0 && <label>Collaborateur<select required value={staffId} onChange={(event) => { setStaffId(event.target.value); setError(""); }}>
+        {activeStaff.length > 0 && <label>Collaborateur<select required disabled={busy} value={staffId} onChange={(event) => { setStaffId(event.target.value); setError(""); }}>
           <option value="">Choisir un collaborateur</option>
           <StaffOptions members={staffOptions.length ? staffOptions : activeStaff} />
         </select></label>}
-        <label>Date<input type="date" min={algerianDate()} max={algerianDate(60)} required value={date} onChange={(event) => { setDate(event.target.value); setTime(""); setError(""); }} /></label>
+        <label>Date<input type="date" min={algerianDate()} max={algerianDate(60)} required disabled={busy} value={date} onChange={(event) => { setDate(event.target.value); setTime(""); setError(""); }} /></label>
         {loadingSlots && <p role="status">Recherche des créneaux…</p>}
         {serviceIds.length > 0 && activeStaff.length > 0 && !staffId && <p className="field-hint">
           {staffOptions.length > 0 && staffOptions.every((item) => item.is_qualified === false)
             ? "Aucun collaborateur ne réalise toutes ces prestations." : "Choisissez un collaborateur pour afficher ses disponibilités."}
         </p>}
         {!loadingSlots && serviceIds.length > 0 && slots.length === 0 && (activeStaff.length === 0 || staffId) && <p>Aucun créneau disponible pour cette sélection.</p>}
+        {!loadingSlots && waitlistAvailable && newClient && <p className="field-hint">Pour inscrire ce client sur la liste d’attente, créez d’abord sa fiche sans rendez-vous dans Clients.</p>}
+        {!loadingSlots && waitlistAvailable && client && <JoinWaitlist key={`${date}:${availabilityKey}:${staffId}:${client.id}`}
+          csrfToken={csrfToken} clientId={client.id} serviceIds={serviceIds} date={date} staffId={staffId}
+          busy={busy} setBusy={setBusy} onAdded={onCreated} onAvailable={(text) => {
+            setError("");
+            setSlotNotice(text);
+            setRevision((value) => value + 1);
+          }} />}
+        {slotNotice && slots.length > 0 && <p role="status">{slotNotice}</p>}
         <TimeSlotPicker
           slots={slots}
           time={time}
           onChange={(slot) => { setTime(slot); setError(""); }}
           disabled={busy || loadingSlots || serviceIds.length === 0 || (activeStaff.length > 0 && !staffId)}
         />
-        <button className="auth-submit" type="submit" disabled={busy || (newClient && !config.fields) || serviceIds.length === 0 || !time}>
-          {busy ? "Création en cours…" : "Confirmer le rendez-vous"}
+        <button className="auth-submit" type="submit" disabled={busy || loadingSlots || (newClient && !config.fields) || !slots.includes(time)}>
+          {busy && time ? "Création en cours…" : "Confirmer le rendez-vous"}
         </button>
       </>}
       </form>
@@ -477,7 +510,7 @@ function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, 
   </div>;
 }
 
-export default function ProfessionalAgenda({ csrfToken, clientEditor, date, setDate, createSlot, setCreateSlot, preferences, onPreferences, filtersTarget, onCheckout, onViewSale }) {
+export default function ProfessionalAgenda({ csrfToken, clientEditor, date, setDate, createSlot, setCreateSlot, preferences, onPreferences, filtersTarget, onCheckout, onViewSale, onWaitlist }) {
   const [response, setResponse] = useState(null);
   const { view, scale, fullDay, hiddenStaff, mobileStaff } = preferences;
   const [now, setNow] = useState(() => new Date());
@@ -527,6 +560,7 @@ export default function ProfessionalAgenda({ csrfToken, clientEditor, date, setD
   }, [firstDay, dayCount, revision]);
 
   const appointments = days?.flatMap((day) => day.appointments) ?? [];
+  const waiting = days?.reduce((count, day) => count + (day.waitlistCount ?? 0), 0);
   const assigned = new Set(appointments.map((item) => String(item.staff_id || "")));
   const team = days?.[0].staff.filter((member) => Number(member.is_active) || assigned.has(String(member.id))) ?? [];
   const hasActiveStaff = team.some((member) => Number(member.is_active));
@@ -573,7 +607,7 @@ export default function ProfessionalAgenda({ csrfToken, clientEditor, date, setD
     if (close) setSelected(null);
     if (message) setNotice(message);
     if (nextDate && nextDate !== date) setDate(nextDate);
-    else setRevision((value) => value + 1);
+    setRevision((value) => value + 1);
   }
   const fullDayOption = <label className="agenda-full-day"><input type="checkbox" checked={fullDay} onChange={(event) => onPreferences({ fullDay: event.target.checked })} /> Afficher de 0 h à 24 h</label>;
   const canAdd = days && displaySettings.showAddButton;
@@ -642,6 +676,9 @@ export default function ProfessionalAgenda({ csrfToken, clientEditor, date, setD
     {notice && <p className="form-message form-success" role="status">{notice}</p>}
     {current?.error && <p className="form-message form-error" role="alert">{current.error}</p>}
     {!current && <p role="status">Chargement de l’agenda…</p>}
+    {waiting > 0 && <button type="button" className="agenda-waitlist" onClick={() => onWaitlist(dayCount === 1 ? date : "")}>
+      Liste d’attente · {waiting} {waiting === 1 ? "demande" : "demandes"} {dayCount === 1 ? "ce jour" : "cette semaine"} →
+    </button>}
     {days && !columns.length && <p role="status">Cochez un collaborateur pour afficher sa colonne.</p>}
     {columns.length > 0 && <div className="agenda-scroll" tabIndex={0} aria-label="Grille des rendez-vous, défilement horizontal et vertical">
       <div className={`agenda-grid${multipleMobileColumns ? " agenda-grid-team" : ""}`} style={{ "--agenda-row": `${15 * unit}px`,
@@ -767,9 +804,7 @@ export default function ProfessionalAgenda({ csrfToken, clientEditor, date, setD
     {mobile && shortcuts}
     {createSlot && days && <AppointmentCreate key={`${createSlot.date}:${createSlot.time || "new"}:${createSlot.staffId || ""}`} agenda={days.find((day) => day.date === createSlot.date) || days[0]} csrfToken={csrfToken} clientEditor={clientEditor} initial={createSlot} onClose={closeCreate} onCreated={(message, nextDate) => {
       setCreateSlot(null);
-      setNotice(message);
-      if (nextDate !== date) setDate(nextDate);
-      else setRevision((value) => value + 1);
+      changed(false, message, nextDate);
     }} />}
     {selected && selectedDay && <AppointmentDetail key={selected.appointment.id} {...selected} agenda={selectedDay} csrfToken={csrfToken} clientEditor={clientEditor} onClose={closeDetail} onChanged={changed} onCheckout={onCheckout} onViewSale={onViewSale} />}
   </div>;

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/salon-clients.php';
+require_once __DIR__ . '/waitlist-functions.php';
 
 $method = bookili_booking_method();
 $data = $method === 'POST' ? bookili_read_json() : [];
@@ -138,17 +139,7 @@ try {
         if ($newClient !== null) {
             $clientId = bookili_create_client($pdo, $salonId, $newClient, false);
         } else {
-            $statement = $pdo->prepare(
-                "SELECT a.id FROM accounts a INNER JOIN salon_clients sc ON sc.client_id = a.id
-                 WHERE a.id = :id AND sc.salon_id = :salon AND sc.merged_into IS NULL AND sc.deleted_at IS NULL
-                 AND a.role = 'client' AND a.status = 'active' FOR UPDATE"
-            );
-            $statement->execute(['id' => $existingClientId, 'salon' => $salonId]);
-            $clientId = (int) $statement->fetchColumn();
-            if ($clientId < 1) {
-                $pdo->rollBack();
-                bookili_json_response(404, ['error' => 'Client introuvable ou compte indisponible.']);
-            }
+            $clientId = bookili_booking_client($pdo, $salonId, $existingClientId);
         }
     }
 
@@ -263,6 +254,9 @@ try {
             )->execute(['id' => $appointmentId]);
         }
         bookili_save_appointment_services($pdo, $appointmentId, $service);
+        $bookedClient = $action === 'book' ? $clientId : (int) $appointment['client_id'];
+        $waiting = bookili_matching_waitlist($pdo, $salonId, $bookedClient, $day->format('Y-m-d'), $service['serviceIds']);
+        if ($waiting) $pdo->prepare('DELETE FROM waitlist_entries WHERE id = ?')->execute([$waiting]);
         bookili_queue_appointment_emails($pdo, $appointmentId, $action === 'book' ? 'confirmation' : 'rescheduled');
     }
     $pdo->commit();

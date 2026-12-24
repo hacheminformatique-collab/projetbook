@@ -7,6 +7,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/database.php';
+require_once __DIR__ . '/mailer.php';
 
 $failures = 0;
 $warnings = 0;
@@ -84,12 +85,9 @@ preflight_result(
         && preg_match('/[\r\n\x00-\x1f\x7f]/', $senderName) === 0,
     'Configurez mail_from_name sans retour à la ligne.'
 );
-$publicUrl = $configuration['public_url'] ?? null;
-$urlParts = is_string($publicUrl) ? parse_url($publicUrl) : false;
 preflight_result(
     'URL publique HTTPS valide',
-    is_array($urlParts) && ($urlParts['scheme'] ?? '') === 'https' && !empty($urlParts['host'])
-        && !isset($urlParts['user'], $urlParts['pass'], $urlParts['query'], $urlParts['fragment']),
+    bookili_valid_mail_url($configuration['public_url'] ?? null),
     'Configurez public_url avec l’URL HTTPS publique exacte de BOOKILI.'
 );
 if ($configurationLoaded) {
@@ -115,6 +113,7 @@ if ($pdo instanceof PDO) {
         'accounts', 'password_resets', 'registration_rate_limits', 'platform_setup', 'homepage_image',
         'client_profiles', 'client_marketing_preferences', 'client_favorites', 'professional_applications', 'professional_profiles',
         'salons', 'salon_profile_entries', 'salon_photos', 'services', 'salon_hours', 'salon_closures',
+        'service_price_batches', 'service_price_changes', 'waitlist_entries', 'waitlist_services',
         'staff_members', 'staff_hours', 'staff_absences', 'staff_services', 'salon_clients', 'salon_client_fields', 'salon_client_values',
         'appointments', 'appointment_private_notes',
         'professional_client_notes', 'appointment_services', 'notification_outbox', 'products', 'stock_movements', 'stock_suppliers',
@@ -143,7 +142,12 @@ if ($pdo instanceof PDO) {
         'salon_client_fields' => ['id', 'salon_id', 'label', 'field_type', 'is_required', 'is_active'],
         'salon_client_values' => ['salon_id', 'client_id', 'field_id', 'field_value'],
         'staff_services' => ['staff_id', 'service_id'],
-        'services' => ['display_order', 'agenda_color'],
+        'salons' => ['waitlist_enabled'],
+        'services' => ['display_order', 'agenda_color', 'catalog_version'],
+        'service_price_batches' => ['id', 'salon_id', 'actor_id', 'operation', 'amount', 'request_key', 'request_hash', 'changed_at'],
+        'service_price_changes' => ['batch_id', 'service_id', 'service_name', 'old_price_dzd', 'new_price_dzd'],
+        'waitlist_entries' => ['id', 'salon_id', 'client_id', 'requested_date', 'staff_id', 'joined_by_salon', 'created_at', 'mail_after', 'mail_attempts', 'notified_at'],
+        'waitlist_services' => ['entry_id', 'position', 'service_id'],
         'staff_members' => ['display_order', 'agenda_color'],
         'products' => ['category', 'max_stock_quantity', 'supplier_id'],
         'stock_movements' => ['is_count'],

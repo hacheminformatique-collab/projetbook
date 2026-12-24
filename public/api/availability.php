@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/waitlist-functions.php';
 bookili_require_method('GET');
 
 $salonId = bookili_id($_GET['salonId'] ?? null);
@@ -40,7 +40,7 @@ try {
         $account = bookili_require_role($pdo, ['professional']);
         $salon = bookili_own_salon($pdo, (int) $account['id']);
         if ((int) $salon['id'] !== $salonId) bookili_json_response(404, ['error' => 'Établissement introuvable.']);
-    } else bookili_public_salon($pdo, $salonId);
+    } else $salon = bookili_public_salon($pdo, $salonId);
     $service = bookili_selected_services($pdo, $salonId, $serviceIds);
     $schedule = bookili_schedules($pdo, [$salonId], $day, $day, $excludeId)[$salonId];
     $choices = bookili_staff_choices($schedule, [$service]);
@@ -52,13 +52,15 @@ try {
     }
     $chosen = !$staff || $staffId || $anyStaff;
     $slots = $chosen ? bookili_day_slots($schedule, $day, $choices, $staffId) : [];
+    $waitlistAvailable = !$excludeId && $chosen && !$slots && $salon['waitlist_enabled']
+        && bookili_waitlist_possible($schedule, $day, $choices, $staffId);
     $next = null;
     if ($chosen && !$slots && $suggestNext && $choices && (!$staffId || isset($choices[$staffId]))) {
         $next = bookili_next_slots($pdo, [$salonId => [$service]], $day->modify('+1 day'), $staffId, $excludeId)[$salonId] ?? null;
     }
     bookili_json_response(200, [
         'slots' => array_keys($slots), 'staff' => $staff, 'timezone' => 'Africa/Algiers',
-        'staffBySlot' => (object) $slots, 'nextSlot' => $next,
+        'staffBySlot' => (object) $slots, 'nextSlot' => $next, 'waitlistAvailable' => $waitlistAvailable,
     ]);
 } catch (Throwable $error) {
     bookili_database_error($error);

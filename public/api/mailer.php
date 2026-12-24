@@ -1,6 +1,28 @@
 <?php
 declare(strict_types=1);
 
+function bookili_valid_mail_url(mixed $url): bool
+{
+    $parts = is_string($url) ? parse_url($url) : false;
+    return is_array($parts) && ($parts['scheme'] ?? '') === 'https' && !empty($parts['host'])
+        && !isset($parts['query']) && !isset($parts['fragment']) && !isset($parts['user']) && !isset($parts['pass']);
+}
+
+function bookili_mail_base_url(): string
+{
+    $url = bookili_configuration()['public_url'] ?? '';
+    if (!bookili_valid_mail_url($url)) {
+        throw new RuntimeException('Set public_url to the HTTPS root URL of BOOKILI in the private configuration.');
+    }
+    return rtrim($url, '/');
+}
+
+function bookili_mail_retry_at(DateTimeImmutable $now, int $attempt): string
+{
+    $backoff = [15, 60, 360, 1440][min(max($attempt - 1, 0), 3)];
+    return $now->modify('+' . $backoff . ' minutes')->format('Y-m-d H:i:s');
+}
+
 function bookili_campaign_message(string $body, string $unsubscribeUrl): string
 {
     return $body . "\n\n---\n"

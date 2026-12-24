@@ -7,6 +7,8 @@ import ProfessionalClients from "./ProfessionalClients.jsx";
 import ClientFieldSettings from "./ClientCustomFields.jsx";
 import AgendaDisplaySettings from "./AgendaDisplaySettings.jsx";
 import { AgendaColor, CatalogOrder, ColorMark } from "./AgendaCatalogControls.jsx";
+import ServicePrices from "./ServicePrices.jsx";
+import Waitlist from "./Waitlist.jsx";
 import ProfessionalProfile from "./ProfessionalProfile.jsx";
 import ProfessionalPhotos from "./ProfessionalPhotos.jsx";
 import StaffAbsences from "./StaffAbsences.jsx";
@@ -21,11 +23,11 @@ const mobileTabs = [
   ["stats", "Statistiques", "↗"], ["admin", "Réglages", "⚙"],
 ];
 const workspaceViews = {
-  agenda: [["planning", "Planning"], ["closures", "Fermetures exceptionnelles"], ["staff-absences", "Absences collaborateurs"]],
+  agenda: [["planning", "Planning"], ["waitlist", "Liste d’attente"], ["closures", "Fermetures exceptionnelles"], ["staff-absences", "Absences collaborateurs"]],
   caisse: [["cash", "Caisse et suivi des ventes"]],
   clients: [["directory", "Fichier clients"]],
   stats: [["stats", "Statistiques"]],
-  admin: [["services", "Prestations"], ["staff", "Collaborateurs"], ["agenda-display", "Affichage agenda"], ["client-fields", "Champs des fiches clients"], ["salon", "Salon et horaires"], ["profile", "Descriptif établissement"], ["photos", "Gestion des photos"]],
+  admin: [["services", "Prestations"], ["staff", "Collaborateurs"], ["agenda-display", "Affichage agenda"], ["client-fields", "Champs des fiches clients"], ["salon", "Salon et horaires"], ["waitlist", "Liste d’attente"], ["profile", "Descriptif établissement"], ["photos", "Gestion des photos"]],
 };
 
 export default function ProfessionalSpace() {
@@ -35,6 +37,7 @@ export default function ProfessionalSpace() {
   const [tab, setTab] = useState("agenda");
   const [view, setView] = useState(workspaceViews.agenda[0][0]);
   const [agendaDate, setAgendaDate] = useState(algerianDate);
+  const [waitlistDate, setWaitlistDate] = useState("");
   const [createSlot, setCreateSlot] = useState(null);
   const [agendaFilters, setAgendaFilters] = useState(null);
   const [agendaPreferences, setAgendaPreferences] = useState({
@@ -116,6 +119,18 @@ export default function ProfessionalSpace() {
     setCreateSlot({ date, client });
   }
 
+  function returnToAgenda(entry) {
+    if (!openTab("agenda")) return;
+    setView("planning");
+    if (entry) {
+      setAgendaDate(entry.date);
+      setCreateSlot({
+        client: entry.client, date: entry.date, serviceIds: entry.serviceIds,
+        time: entry.slot.time, staffId: entry.slot.staffId,
+      });
+    }
+  }
+
   return (
     <div className={`pro-workspace${view === "planning" ? " pro-planning" : ""}${mobileMenu ? " pro-menu-open" : ""}`}>
       <header className="pro-topbar">
@@ -151,6 +166,7 @@ export default function ProfessionalSpace() {
               <button key={value} type="button" aria-current={view === value ? "page" : undefined} onClick={() => {
                 if (value !== view && !clientEditor.canLeave()) return;
                 if (value !== view) setCreateSlot(null);
+                if (value === "waitlist") setWaitlistDate("");
                 setView(value);
                 setMobileMenu(false);
               }}>{label}</button>
@@ -169,9 +185,12 @@ export default function ProfessionalSpace() {
             <h1 className={view === "planning" ? "visually-hidden" : undefined}>{workspaceViews[tab].find(([value]) => value === view)[1]}</h1>
             {view === "planning" && <ProfessionalAgenda csrfToken={session.csrfToken} clientEditor={clientEditor} date={agendaDate} setDate={setAgendaDate}
               createSlot={createSlot} setCreateSlot={setCreateSlot}
+              onWaitlist={(date) => { setWaitlistDate(date); setView("waitlist"); setMobileMenu(false); }}
               preferences={agendaPreferences} onPreferences={(changes) => setAgendaPreferences((current) => ({ ...current, ...changes }))}
               filtersTarget={agendaFilters} onCheckout={(appointment = null) => openCheckout(appointment, null)}
               onViewSale={(saleId) => openCheckout(null, saleId)} />}
+            {view === "waitlist" && <Waitlist csrfToken={session.csrfToken} initialDate={waitlistDate} onBook={returnToAgenda}
+              onReturn={() => returnToAgenda()} />}
             {view === "closures" && <ClosureSettings csrfToken={session.csrfToken} />}
             {view === "staff-absences" && <StaffAbsences csrfToken={session.csrfToken} />}
             {view === "cash" && <CashRegister csrfToken={session.csrfToken} appointment={cashAppointment} initialSaleId={cashSaleId} directSale={directSale}
@@ -579,7 +598,7 @@ function ServiceSettings({ csrfToken }) {
     if (service) {
       const name = duplicate ? `${service.name} (copie)` : service.name;
       setEditing({
-        ...(duplicate ? {} : { id: service.id }),
+        ...(duplicate ? {} : { id: service.id, expectedVersion: service.catalog_version }),
         name: new TextEncoder().encode(name).length <= 180 ? name : service.name,
         category: service.category, duration: Number(service.duration_minutes), price: Number(service.price_dzd),
         isActive: !duplicate && Number(service.is_active) === 1, agendaColor: service.agenda_color ?? null,
@@ -588,17 +607,23 @@ function ServiceSettings({ csrfToken }) {
     setNotice(null);
     editor.start(event);
   }
+  function updateCatalog(rows, text) {
+    setServices(rows);
+    setNotice({ kind: "success", text });
+  }
+  const stale = notice?.stale;
   async function submit(event) {
     event.preventDefault();
+    if (saving) return;
     setSaving(true);
-    setNotice(null);
     try {
-      const result = await apiRequest("professional-services.php", { csrfToken, body: editing });
-      setServices(result.services);
+      const result = await apiRequest("professional-services.php", stale ? {} : { csrfToken, body: editing });
+      if (!Array.isArray(result?.services)) throw new Error("Le serveur n’a pas renvoyé le catalogue.");
       editor.close();
-      setNotice({ kind: "success", text: copying && !editing.isActive ? "Copie créée. Elle reste masquée jusqu’à son activation."
-        : "La prestation a été enregistrée. Les rendez-vous existants conservent leur prix et leur durée." });
-    } catch (cause) { setNotice({ kind: "error", text: cause.message }); }
+      updateCatalog(result.services, stale ? "Catalogue actualisé. Rouvrez la prestation pour la modifier."
+        : copying && !editing.isActive ? "Copie créée. Elle reste masquée jusqu’à son activation."
+        : "La prestation a été enregistrée. Les rendez-vous existants conservent leur prix et leur durée.");
+    } catch (cause) { setNotice({ kind: "error", text: cause.message, stale: stale || cause.status === 409 }); }
     finally { setSaving(false); }
   }
   return (
@@ -606,10 +631,8 @@ function ServiceSettings({ csrfToken }) {
       <div className="pro-settings-header">
         <h2>Mes prestations</h2>
         {services && <button className="auth-submit" disabled={saving} type="button" onClick={(event) => openEditor(event)}>+ Ajouter une prestation</button>}
-        {!editor.open && services?.length > 1 && <CatalogOrder kind="services" items={services} csrfToken={csrfToken} onUpdate={(rows, text) => {
-          setServices(rows);
-          setNotice({ kind: "success", text });
-        }} />}
+        {!editor.open && services?.length > 1 && <CatalogOrder kind="services" items={services} csrfToken={csrfToken} onUpdate={updateCatalog} />}
+        {!editor.open && services?.length > 0 && <ServicePrices services={services} csrfToken={csrfToken} onUpdate={updateCatalog} />}
       </div>
       {notice && <p className={`form-message form-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>}
       {services === null && !notice && <p>Chargement…</p>}
@@ -634,7 +657,7 @@ function ServiceSettings({ csrfToken }) {
           <button className="pro-settings-back admin-nav-link" type="button" disabled={saving} onClick={editor.close}>← Retour aux prestations</button>
           <h3 ref={editor.heading} tabIndex={-1}>{copying ? "Dupliquer la prestation" : editing.id ? "Modifier la prestation" : "Ajouter une prestation"}</h3>
         </div>
-        <fieldset disabled={saving} className="form-fieldset">
+        <fieldset disabled={saving || stale} className="form-fieldset">
           {copying && <p className="pro-settings-note">Cette copie est masquée par défaut. L’original reste inchangé. Vérifiez les compétences de votre équipe avant de la publier.</p>}
           <label>Nom<input required maxLength={180} value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} /></label>
           <label>Catégorie<select value={editing.category} onChange={(event) => setEditing({ ...editing, category: event.target.value })}>{serviceCategories.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
@@ -645,11 +668,11 @@ function ServiceSettings({ csrfToken }) {
           <label className="checkbox-label"><input type="checkbox" checked={editing.isActive} onChange={(event) => setEditing({ ...editing, isActive: event.target.checked })} />Prestation disponible en ligne</label>
           <AgendaColor value={editing.agendaColor} onChange={(agendaColor) => setEditing({ ...editing, agendaColor })} />
           {editing.id && <p className="pro-settings-note">Les rendez-vous déjà pris gardent leur tarif et leur durée.</p>}
-          <div className="review-buttons">
-            <button className="auth-submit" type="submit">{saving ? "Enregistrement…" : "Enregistrer la prestation"}</button>
-            <button className="admin-nav-link" type="button" onClick={editor.close}>Annuler</button>
-          </div>
         </fieldset>
+        <div className="review-buttons">
+          <button className="auth-submit" type="submit" disabled={saving}>{saving ? "Patientez…" : stale ? "Actualiser sans enregistrer" : "Enregistrer la prestation"}</button>
+          <button className="admin-nav-link" type="button" disabled={saving} onClick={editor.close}>Annuler</button>
+        </div>
       </form>}
       </div>
     </section>
