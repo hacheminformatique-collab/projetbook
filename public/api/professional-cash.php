@@ -515,19 +515,6 @@ function bookili_cash_catalog(PDO $pdo, int $salonId): never
     bookili_json_response(200, ['items' => array_slice($items, 0, 50), 'hasMore' => count($items) > 50]);
 }
 
-function bookili_cash_period(): array
-{
-    $today = bookili_now()->format('Y-m-d');
-    $from = bookili_calendar_date($_GET['from'] ?? $today);
-    $to = bookili_calendar_date($_GET['to'] ?? $today);
-    $page = isset($_GET['page']) ? bookili_id($_GET['page']) : 1;
-    if ($from < bookili_calendar_date('2000-01-01') || $to < $from || $to->format('Y-m-d') > $today
-        || $from->diff($to)->days > 365 || $page > 10000) {
-        bookili_json_response(422, ['error' => 'Sélectionnez une période passée ou en cours de 366 jours maximum.']);
-    }
-    return [$from, $to, $page];
-}
-
 function bookili_cash_event_sql(string $staffScope = 'all'): string
 {
     $filter = static function (string $parameter) use ($staffScope): string {
@@ -556,7 +543,7 @@ function bookili_cash_event_params(int $salonId, DateTimeImmutable $from, DateTi
 
 function bookili_cash_overview(PDO $pdo, int $salonId, bool $statistics = false, bool $csv = false): never
 {
-    [$from, $to] = bookili_cash_period();
+    [$from, $to] = bookili_report_period();
     $staffScope = 'all';
     $staffLabel = 'Toute l’équipe';
     $staff = [];
@@ -766,7 +753,7 @@ function bookili_cash_report_totals_sql(): string
 
 function bookili_cash_team_report(PDO $pdo, int $salonId, bool $csv): never
 {
-    [$from, $to, $page] = bookili_cash_period();
+    [$from, $to, $page] = bookili_report_period();
     $events = bookili_cash_event_sql();
     $totals = bookili_cash_report_totals_sql();
     $statement = $pdo->prepare(
@@ -796,7 +783,7 @@ function bookili_cash_team_report(PDO $pdo, int $salonId, bool $csv): never
 
 function bookili_cash_comparison_report(PDO $pdo, int $salonId, bool $csv): never
 {
-    [$from, $to] = bookili_cash_period();
+    [$from, $to] = bookili_report_period();
     $length = (int) $from->diff($to)->days + 1;
     $previousFrom = $from->modify("-$length days");
     $previousTo = $from->modify('-1 day');
@@ -836,7 +823,7 @@ function bookili_cash_comparison_report(PDO $pdo, int $salonId, bool $csv): neve
 
 function bookili_cash_items_report(PDO $pdo, int $salonId, bool $csv): never
 {
-    [$from, $to, $page] = bookili_cash_period();
+    [$from, $to, $page] = bookili_report_period();
     $kind = $_GET['kind'] ?? 'service';
     if (!in_array($kind, ['service', 'product'], true)) {
         bookili_json_response(422, ['error' => 'Choisissez Prestations ou Produits.']);
@@ -871,7 +858,7 @@ function bookili_cash_items_report(PDO $pdo, int $salonId, bool $csv): never
 
 function bookili_cash_journal(PDO $pdo, int $salonId, bool $csv, string $scope = 'all'): never
 {
-    [$from, $to, $page] = bookili_cash_period();
+    [$from, $to, $page] = bookili_report_period();
     $sql = bookili_cash_event_sql();
     $params = bookili_cash_event_params($salonId, $from, $to);
     $payments = $scope === 'payments';

@@ -23,7 +23,7 @@ maquettes mobiles dans ce lot.
 | 24–28 · Cartes et cures | Cartes émises et expirées, soldes et export. | Isoler l’historique des utilisations et ses exports ; ajouter cures émises, consommées et expirées. |
 | 29–32 · Stocks | Seuils, catégories, fournisseurs, commandes et réceptions, mouvements, comptages individuels et en masse. | Distinguer valorisation d’achat et de vente ; ajouter une vue consolidée des inventaires et de leurs écarts. |
 | 33–35 · Clients | Création avec ou sans RDV, recherche, notes, historique, fusion réversible par salon, corbeille avec recherche et restauration, RDV depuis la fiche et accès direct sur mobile. | Séparer les fiches fusionnées avant suppression. Aucun RDV annulé ni compte supprimé. |
-| 36–40 · Avis | La modération existante porte sur le contenu du salon, pas les avis. | Dépôt, modération, motifs de refus, réponse et statistiques par prestation et collaborateur. |
+| 36–40 · Avis | Invitation, quatre notes, commentaire facultatif, alerte des avis nouveaux ou modifiés, modération, refus motivé, réponse, moyennes publiques et statistiques par prestation et collaborateur. | Après 7 jours sans décision, publier les notes seules ; réserver tout texte au super-admin jusqu’à sa décision. |
 | 41–46 · Analyse clients | Dépenses et fréquence individuelles sur les visites avec vente. | Classements par période, distinction prestation/revente, nouveaux clients par origine et répartition géographique. |
 | 47–49 · Agenda | Catalogue, collaborateurs, compétences, horaires, ordre et couleurs de l’équipe et des prestations, duplication, tarifs en masse avec aperçu et historique, visibilité et aperçu du RDV, bouton d’ajout. | Réordonner les informations dans les blocs de RDV. |
 | 50–51 · Catalogue | Gestion des produits et des prestations. | Contenus de marque uniquement après accord des partenaires ; ne pas importer les médias des références. |
@@ -34,7 +34,7 @@ maquettes mobiles dans ce lot.
 | 65–68 · Réservation | Fenêtre commune de 60 jours, premier collaborateur disponible, suggestion du prochain créneau libre et liste d’attente activable par salon. | Paramétrer délais, annulation, fréquence par prestation et jours fériés en Algérie. |
 | 69–71 · Accès | Compte professionnel et équipe de planning distincts. | Comptes employés, permissions et révocation des sessions ; intégrations Google/Meta séparées. |
 | 72 · RDV annulés | Annulation et historique client. | Journal des RDV annulés sur 30 jours et reprise avec nouveau contrôle des disponibilités. Le journal des ventes annulées ne le remplace pas. |
-| 73–78 · RDV | Non-présentations et taux de retour, filtre par équipe, statistiques accessibles sur PC et mobile. | Distinguer origine en ligne/en salon, nouveaux clients, tranches horaires et détail des absences par prestation et collaborateur. |
+| 73–78 · RDV | Non-présentations et taux de retour, filtre par équipe, statistiques accessibles sur PC et mobile. Origine en ligne/en salon enregistrée pour les nouveaux RDV. | Ventiler les statistiques par origine (anciens RDV : inconnue), nouveaux clients, tranches horaires et détail des absences par prestation et collaborateur. |
 | 79–81 · Occupation | Disponibilités et horaires connus. | Grille jour/heure et taux par prestation et collaborateur ; définir le temps disponible hors pauses, fermetures et absences. |
 | 82 · Fiches | Coordonnées, notes privées, dépenses et fréquence. Champs privés du salon (texte, date, oui/non), visibilité et saisie obligatoire configurables. | Les champs du salon ne changent pas les données d’identité obligatoires du compte client. |
 | 83–84 · Accueil | Recherche centrée « Salon ou prestation » puis « Ville en Algérie », couverture pleine hauteur, en-tête transparent puis clair, FAQ en dessous. | Conserver le rose BOOKILI et les raccourcis métiers sous la recherche plutôt que dupliquer le menu. Pas de bouton « Offrir » actif. |
@@ -54,7 +54,7 @@ règles de calcul pour BOOKILI.
 
 1. Comparaison des références reçues : synthèse ci-dessus ; fidélité sur appareils réels à confirmer.
 2. Ergonomie : navigation, panier, recherche, progression, nouvelle réservation depuis l’historique, disponibilités, favoris et raccourcis de l’agenda intégrés. Restent les alertes métier (stock faible, impayés, notifications).
-3. Agenda et fichier clients : création sans RDV, réservation depuis la fiche, fusion et suppression réversibles, champs privés, compétences, ordre, couleurs, duplication, tarifs en masse avec historique et liste d’attente intégrés. Restent notamment les avis et leur modération, l’analyse clients, l’ordre des informations dans les blocs et la reprise des RDV annulés.
+3. Agenda et fichier clients : création sans RDV, réservation depuis la fiche, fusion et suppression réversibles, champs privés, compétences, ordre, couleurs, duplication, tarifs en masse avec historique, liste d’attente et avis modérés intégrés. Restent notamment l’analyse clients, l’ordre des informations dans les blocs et la reprise des RDV annulés.
 4. Caisse : ventes mixtes liées aux RDV, échéances, remises, fidélité, forfaits et justificatifs adaptés à l’Algérie.
 5. Statistiques et réglages : indicateurs du PDF, occupation et paramètres de réservation.
 6. Administration : accès employés, notifications, consultation des paiements et factures côté professionnel, règles d’abonnement avant automatisation.
@@ -205,6 +205,23 @@ transactionnelle via le cron existant `send-notifications.php`. La proposition
 prépare un RDV sans le réserver. La confirmation d’un RDV correspondant
 retire la demande ; sinon elle peut être retirée ou expire à la fin du jour
 demandé. Vérifier la réception réelle et le lien HTTPS sur l’hébergement.
+
+La migration `038_appointment_reviews.sql` s’applique une seule fois après
+la 037. Elle distingue les nouveaux RDV pris en ligne de ceux saisis par
+le salon, sans attribuer d’origine aux anciens RDV. Seul le client ayant
+réservé en ligne peut noter une visite terminée, non annulée et sans
+non-présentation. Le dépôt est accessible depuis l’historique ou l’invitation
+envoyée via `send-notifications.php` à partir de 20 h, heure d’Algérie.
+Le client dispose de sept jours après l’envoi ou, à défaut, la fin du RDV.
+
+**Clients → Mes avis** : le salon a sept jours après le dépôt ou la dernière
+modification pour approuver avec ou sans réponse ou motiver un refus notifié
+par e-mail. La réponse reste modifiable par le salon.
+Sans décision, le cron publie uniquement les notes sans commentaire. Les
+textes restent privés dans **Super-admin → Avis à modérer** jusqu’à décision.
+Les moyennes publiques excluent les avis en attente et refusés. L’option
+d’inclusion des refus ne concerne que les statistiques du salon. Vérifier sur
+l’hébergement les e-mails d’invitation et de refus et le retour après connexion.
 
 ## Paiements à garder en attente
 

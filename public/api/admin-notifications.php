@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/review-notifications.php';
 
 $method = $_SERVER['REQUEST_METHOD'] ?? '';
 if (!in_array($method, ['GET', 'POST'], true)) {
@@ -48,20 +48,20 @@ try {
     $statement = $pdo->query(
         "SELECT n.id, n.appointment_id, n.kind, n.status, n.attempts, n.send_after, n.last_error,
                 n.appointment_version, b.notification_version, b.status AS appointment_status,
-                b.starts_at, s.name AS salon_name
+                b.starts_at, b.ends_at, b.booking_source, s.name AS salon_name, n.recipient,
+                a.status AS client_status, a.role AS client_role, a.email AS client_email, r.status AS review_status
          FROM notification_outbox n
          INNER JOIN appointments b ON b.id = n.appointment_id
          INNER JOIN salons s ON s.id = b.salon_id
+         INNER JOIN accounts a ON a.id = b.client_id
+         LEFT JOIN appointment_reviews r ON r.appointment_id = b.id
          WHERE n.status IN ('failed', 'retry')
          ORDER BY n.status = 'failed' DESC, n.id DESC LIMIT 51 OFFSET " . (($page - 1) * 50)
     );
     $rows = $statement->fetchAll();
-    $now = bookili_now()->format('Y-m-d H:i:s');
+    $now = bookili_now();
     $problems = array_map(static function (array $row) use ($now): array {
-        $obsolete = (int) $row['appointment_version'] !== (int) $row['notification_version']
-            || ($row['kind'] === 'cancelled' ? $row['appointment_status'] !== 'cancelled'
-                : $row['appointment_status'] !== 'confirmed'
-                    || (str_starts_with($row['kind'], 'reminder_') && $row['starts_at'] <= $now));
+        $obsolete = !bookili_notification_is_current($row, $now);
         $reason = $row['last_error'] === 'Envoi interrompu cinq fois.' ? 'interrupted'
             : ($row['last_error'] !== null ? 'delivery' : 'unknown');
         return [

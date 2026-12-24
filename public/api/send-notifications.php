@@ -9,6 +9,7 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/booking.php';
 require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/waitlist-notifications.php';
+require_once __DIR__ . '/review-notifications.php';
 
 try {
     $configuration = bookili_configuration();
@@ -22,52 +23,49 @@ try {
     $now = bookili_now();
     $nowText = $now->format('Y-m-d H:i:s');
     $expiredLease = $now->modify('-15 minutes')->format('Y-m-d H:i:s');
+    bookili_process_review_deadlines($pdo, $now);
 
-    $pdo->beginTransaction();
-    $statement = $pdo->prepare(
+    // Scan without locking the queue index. Recheck each lease by primary key, in the same lock order as delivery.
+    $expired = $pdo->prepare("SELECT id FROM notification_outbox WHERE status = 'sending' AND locked_at < ?");
+    $expired->execute([$expiredLease]);
+    $recover = $pdo->prepare(
         "UPDATE notification_outbox
          SET status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'retry' END, locked_at = NULL,
              last_error = CASE WHEN attempts >= 5 THEN 'Envoi interrompu cinq fois.' ELSE last_error END
-         WHERE status = 'sending' AND locked_at < :expired_lease"
+         WHERE id = ? AND status = 'sending' AND locked_at < ?"
     );
-    $statement->execute(['expired_lease' => $expiredLease]);
+    foreach ($expired as $row) $recover->execute([$row['id'], $expiredLease]);
 
+    $due = "status IN ('queued', 'retry') AND send_after <= :due AND attempts < 5";
     $statement = $pdo->prepare(
         "SELECT id, appointment_id, appointment_version, kind, recipient, subject, message_body, attempts
-         FROM notification_outbox
-         WHERE status IN ('queued', 'retry') AND send_after <= :now AND attempts < 5
-         ORDER BY send_after, id LIMIT 25 FOR UPDATE"
+         FROM notification_outbox WHERE $due ORDER BY send_after, id LIMIT 25"
     );
-    $statement->execute(['now' => $nowText]);
+    $statement->execute(['due' => $nowText]);
     $emails = $statement->fetchAll();
     $claim = $pdo->prepare(
         "UPDATE notification_outbox SET status = 'sending', locked_at = :now, attempts = attempts + 1
-         WHERE id = :id AND status IN ('queued', 'retry')"
+         WHERE id = :id AND attempts = :attempts AND $due"
     );
-    foreach ($emails as &$email) {
-        $claim->execute(['now' => $nowText, 'id' => $email['id']]);
-        if ($claim->rowCount() !== 1) {
-            $email['claimed'] = false;
-        } else {
-            $email['claimed'] = true;
-            $email['attempts'] = (int) $email['attempts'] + 1;
-        }
-    }
-    unset($email);
-    $pdo->commit();
 
     $sent = 0;
     $retried = 0;
     $skipped = 0;
     foreach ($emails as $email) {
-        if (!$email['claimed']) continue;
+        $lockedAt = bookili_now()->format('Y-m-d H:i:s');
+        $claim->execute(['now' => $lockedAt, 'id' => $email['id'], 'attempts' => $email['attempts'], 'due' => $nowText]);
+        if ($claim->rowCount() !== 1) continue;
+        $email['attempts'] = (int) $email['attempts'] + 1;
         $pdo->beginTransaction();
         try {
             $statement = $pdo->prepare(
-                'SELECT b.id, b.salon_id, b.status, b.notification_version, b.starts_at, b.ends_at,
+                'SELECT b.id, b.salon_id, b.status AS appointment_status, b.notification_version, b.starts_at, b.ends_at,
+                        b.booking_source, a.status AS client_status, a.role AS client_role, a.email AS client_email, r.status AS review_status,
                         b.service_name, b.price_dzd, s.name AS salon_name, s.address, s.city, m.name AS staff_name
                  FROM appointments b
                  INNER JOIN salons s ON s.id = b.salon_id
+                 INNER JOIN accounts a ON a.id = b.client_id
+                 LEFT JOIN appointment_reviews r ON r.appointment_id = b.id
                  LEFT JOIN staff_members m ON m.id = b.staff_id AND m.salon_id = b.salon_id
                  WHERE b.id = :id FOR UPDATE'
             );
@@ -78,21 +76,13 @@ try {
                 "SELECT id FROM notification_outbox
                  WHERE id = :id AND status = 'sending' AND attempts = :attempts AND locked_at = :locked_at FOR UPDATE"
             );
-            $statement->execute(['id' => $email['id'], 'attempts' => $email['attempts'], 'locked_at' => $nowText]);
+            $statement->execute(['id' => $email['id'], 'attempts' => $email['attempts'], 'locked_at' => $lockedAt]);
             if (!$statement->fetch()) {
                 $pdo->commit();
                 $skipped++;
                 continue;
             }
-            $matchesVersion = $appointment && (int) $appointment['notification_version'] === (int) $email['appointment_version'];
-            $isReminder = str_starts_with($email['kind'], 'reminder_');
-            $shouldSend = $matchesVersion && (
-                $email['kind'] === 'cancelled'
-                    ? $appointment['status'] === 'cancelled'
-                    : $appointment['status'] === 'confirmed'
-                        && (!$isReminder || $appointment['starts_at'] > $nowText)
-            );
-            if (!$shouldSend) {
+            if (!$appointment || !bookili_notification_is_current($appointment + $email, bookili_now())) {
                 $pdo->prepare(
                     "UPDATE notification_outbox SET status = 'cancelled', locked_at = NULL
                      WHERE id = :id AND status = 'sending'"
@@ -105,12 +95,14 @@ try {
             if (in_array($email['kind'], ['confirmation', 'rescheduled'], true)) {
                 $appointment['services'] = bookili_appointment_services($pdo, (int) $appointment['id']);
                 $email['calendar_attachment'] = bookili_appointment_calendar_event($appointment);
+            } elseif (in_array($email['kind'], ['review_invitation', 'review_rejected'], true)) {
+                $email['message_body'] .= "\n\nMon avis : " . bookili_mail_base_url() . '/espace-client?avis=' . $appointment['id'];
             }
             bookili_send_email($email, $sender);
             $pdo->prepare(
                 "UPDATE notification_outbox SET status = 'sent', sent_at = :sent_at, locked_at = NULL, last_error = NULL
                  WHERE id = :id AND status = 'sending'"
-            )->execute(['sent_at' => $nowText, 'id' => $email['id']]);
+            )->execute(['sent_at' => bookili_now()->format('Y-m-d H:i:s'), 'id' => $email['id']]);
             $pdo->commit();
             $sent++;
         } catch (Throwable $mailError) {
@@ -129,7 +121,7 @@ try {
                 'last_error' => 'Échec de préparation ou d’envoi de l’e-mail (tentative ' . $attempt . '/5).',
                 'id' => $email['id'],
                 'attempts' => $attempt,
-                'locked_at' => $nowText,
+                'locked_at' => $lockedAt,
             ]);
             if ($status === 'retry') $retried++;
         }

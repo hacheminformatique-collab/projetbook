@@ -110,7 +110,16 @@ try {
     ];
     window.clientBookingTest = location.pathname.startsWith("/masalledereception/salons/");
     window.favoriteSalons = [];
-    window.clientBookingGuest = new URLSearchParams(location.search).get("bookingTest") === "guest";
+    window.clientBookingGuest = new URLSearchParams(location.search).get("bookingTest") === "guest"
+      || (location.pathname.endsWith("/espace-client") && location.search.startsWith("?avis="));
+    const ratings = { welcome: 5, cleanliness: 3, atmosphere: 4, quality: 5 };
+    const reviewSummary = { total: 2, score: 4.3, ...ratings };
+    window.myReview = { canEdit: true, version: 0, status: null, deadline: "2026-11-25 20:00:00",
+      salonName: "Salon test", serviceName: "Coupe + Soin", startsAt: "2026-11-18 10:30:00" };
+    const visitReview = { ...window.myReview, appointmentId: 57, version: 1, status: "pending", date: "2026-11-19",
+      ratings, score: 4.25, comment: "Très bien", reply: "", clientName: "Test Client", staffName: "Sonia",
+      endsAt: "2026-11-18 11:45:00", price: 2500, city: "Sétif", overdue: window.adminNotificationTest };
+    window.reviewPosts = [];
     window.multiGuestTest = new URLSearchParams(location.search).get("multiTest") === "1";
     window.multiBookingTest = new URLSearchParams(location.search).get("multiTest") === "booking";
     if (window.multiGuestTest || window.multiBookingTest) {
@@ -227,6 +236,42 @@ try {
         }
       } else if (url.pathname.endsWith("/api/client-profile.php")) {
         data = { email: "client@example.test", profile: { first_name: "Test", last_name: "Client", phone_number: "0550123456", date_of_birth: "1990-01-01", marketing_consent: 0 } };
+      } else if (url.pathname.endsWith("/api/appointment-reviews.php")) {
+        const params = window.reviewQuery = Object.fromEntries(url.searchParams);
+        if (options.method === "POST") {
+          const body = JSON.parse(options.body);
+          if (options.headers["X-CSRF-Token"] !== "test" || Number(body.appointmentId) !== 57) throw Error("Unexpected review request");
+          window.reviewPosts.push(body);
+          if (window.staleReview) {
+            window.staleReview = false;
+            visitReview.version++;
+            visitReview.comment = "Commentaire modifié";
+            return new Response(JSON.stringify({ error: "L’avis a changé." }), { status: 409 });
+          }
+          if (body.action === "submit") {
+            if (window.holdReview) await new Promise(resolve => { window.releaseReview = resolve; });
+            Object.assign(window.myReview, { ratings: body.ratings, comment: body.comment, version: body.expectedVersion + 1, status: "pending" });
+            data = { message: "Avis envoyé.", review: { status: "pending", canEdit: true } };
+          } else {
+            visitReview.status = body.action === "reject" ? "rejected" : "approved";
+            visitReview.version++;
+            visitReview.reply = body.reply || "";
+            data = { message: "Avis traité." };
+          }
+        } else if (params.view === "mine") {
+          data = { review: window.myReview };
+        } else if (params.view === "statistics") {
+          const stats = { ...reviewSummary, id: 1, minimum: 3.75, maximum: 4.75 };
+          data = { staff: [{ ...stats, name: "Sonia" }], services: [{ ...stats, name: "Coupe" }] };
+        } else if (params.view === "public") {
+          data = { entries: [{ ratings, score: 4.25, comment: params.page === "1" ? "Accueil agréable" : "شكراً", date: "2026-11-19", reply: "Merci !" }],
+            hasMore: params.page === "1" };
+        } else {
+          const visible = params.view === (visitReview.overdue ? "escalated" : "pending") && visitReview.status === "pending";
+          data = { entries: visible || params.view === visitReview.status ? [visitReview] : [], hasMore: false, summary: reviewSummary,
+            pendingCount: visitReview.status === "pending" ? 1 : 0, editedCount: visitReview.status === "pending" && visitReview.version > 1 ? 1 : 0,
+            reasons: { inappropriate: "Propos injurieux", spam: "Spam", unrelated: "Sans rapport", commercial: "Contenu commercial" } };
+        }
       } else if (url.pathname.endsWith("/api/client-favorites.php")) {
         if (options?.method === "POST") {
           const body = JSON.parse(options.body);
@@ -272,7 +317,7 @@ try {
               ...(window.hideService ? [] : [{ id: 1, name: "Coupe test", category: "coiffeur", duration_minutes: 30, price_dzd: 1000 }]),
               ...(window.extraServices || []),
             ],
-            hours: [], profileEntries: [], photos: [],
+            hours: [], profileEntries: [], photos: [], reviewSummary,
           };
         } else if (url.searchParams.get("view") === "cities") {
           window.citySuggestionQuery = url.searchParams.get("q");
@@ -282,7 +327,7 @@ try {
           window.directoryRequests = (window.directoryRequests || 0) + 1;
           const ghazaouet = window.directoryQuery.ville === "Ghazaouet" && window.directoryQuery.wilaya === "13";
           data = {
-            salons: ghazaouet ? [{ id: 2, name: "Salon de Ghazaouet", city: "Ghazaouet", wilaya_code: "13", from_price: 1000,
+            salons: ghazaouet ? [{ id: 2, name: "Salon de Ghazaouet", city: "Ghazaouet", wilaya_code: "13", from_price: 1000, reviewSummary,
               nextSlot: { serviceId: 1, serviceName: "Coupe test", price: 1000, date: "2026-11-20", time: "11:30", staffId: 1 } }] : [],
             hasMore: window.directoryQuery.tri === "prix" && !window.directoryQuery.page,
           };
@@ -292,7 +337,7 @@ try {
           (window.salonSaves ||= []).push(JSON.parse(options.body));
         }
         const saved = window.salonSaves?.at(-1);
-        data = { salon: { id: 1, name: "Salon test", city: saved?.city || "Sétif", wilaya_code: "19", is_public: saved?.isPublic ? 1 : 0, address: "10 rue de test", phone_number: "0550123456" }, hours: saved?.hours || [] };
+        data = { salon: { id: 1, name: "Salon test", city: saved?.city || "Sétif", wilaya_code: "19", is_public: saved?.isPublic ? 1 : 0, address: "10 rue de test", phone_number: "0550123456" }, hours: saved?.hours || [], reviewAlert: { pendingCount: 1, editedCount: 0 } };
       } else if (url.pathname.endsWith("/api/professional-salon-profile.php")) {
         if (options?.method === "POST") window.profileSave = JSON.parse(options.body);
         data = { salon: {
@@ -618,7 +663,8 @@ try {
       } else if (url.pathname.endsWith("/api/appointments.php")) {
         if (window.clientBookingTest && options?.method !== "POST") {
           data = { appointments: url.searchParams.get("filter") === "past"
-            ? [{ ...window.clientAppointments[1], id: 57, status: "confirmed", starts_at: "2026-11-18 10:30:00", ends_at: "2026-11-18 11:45:00" }]
+            ? [{ ...window.clientAppointments[1], id: 57, status: "confirmed", starts_at: "2026-11-18 10:30:00", ends_at: "2026-11-18 11:45:00",
+              review: { status: window.myReview.status, canEdit: window.myReview.canEdit } }]
             : window.clientAppointments, hasMore: false };
           return new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
         }
@@ -1172,6 +1218,77 @@ try {
   const mutationsBeforeCreation = await evaluate("window.appointmentMutations");
   await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: true });
   const clientTool = (label) => evaluate(`Array.from(document.querySelectorAll('.client-tools-actions button')).find(b => b.textContent === ${JSON.stringify(label)}).click()`);
+  const reviewTab = (label) => evaluate(`Array.from(document.querySelectorAll('.review-management .photo-tabs button')).find(b => b.textContent.startsWith(${JSON.stringify(label)})).click()`);
+  const submitReview = () => evaluate("document.querySelector('.review-dialog .auth-submit').click()");
+  await clientTool("+ Nouveau client");
+  await waitFor("!!document.querySelector('.client-tools input[name=firstName]')");
+  await setInput(".client-tools input[name=firstName]", "Brouillon");
+  await evaluate("window.confirm = () => false; document.querySelector('.pro-review-alert').click()");
+  assert.equal(await evaluate("document.querySelector('.client-tools input[name=firstName]').value"), "Brouillon");
+  await evaluate("window.confirm = () => true; document.querySelector('.pro-review-alert').click()");
+  await waitFor("document.querySelector('.review-entry')?.textContent.includes('Test Client')");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await setInput(".review-list select", "lowest");
+  await waitFor("window.reviewQuery?.sort === 'lowest' && !!document.querySelector('.review-entry')");
+  await evaluate("document.querySelector('.review-entry summary').click()");
+  assert.match(await evaluate("document.querySelector('.review-entry details').innerText"), /Sonia.*2.500 DA/);
+  await evaluate("window.staleReview = true; document.querySelector('.review-entry .auth-submit').click()");
+  await waitFor("!!document.querySelector('.review-dialog:modal textarea')");
+  await setInput(".review-dialog textarea", "Ancienne réponse");
+  await submitReview();
+  await waitFor("document.querySelector('.review-dialog [role=alert]')?.textContent.includes('changé')");
+  assert.equal(await evaluate("document.querySelector('.review-dialog textarea').value"), "Ancienne réponse");
+  await evaluate("document.querySelector('.review-dialog form .admin-nav-link').click()");
+  await waitFor("document.querySelector('.review-entry')?.textContent.includes('Commentaire modifié')");
+  await evaluate("document.querySelector('.pro-client-shortcut').click()");
+  await waitFor("document.querySelector('.pro-review-alert')?.getAttribute('aria-label') === '1 avis à modérer, dont 1 modifié'");
+  for (const width of [761, 320]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 720, deviceScaleFactor: 1, mobile: width === 320 });
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('.pro-tabs button')).every(button =>
+      !button.offsetWidth || button.getBoundingClientRect().right <= document.querySelector('.pro-session').getBoundingClientRect().left)`), true);
+    assert.match(await evaluate("document.querySelector('.pro-review-alert').innerText"), /avis/);
+    assert.equal(await evaluate("document.querySelector('.pro-topbar').offsetHeight <= 90 && document.documentElement.scrollWidth <= innerWidth"), true);
+  }
+  await evaluate("document.querySelector('.pro-review-alert').click()");
+  await waitFor("document.querySelector('.review-entry')?.textContent.includes('Commentaire modifié')");
+  await evaluate("document.querySelector('.review-entry .auth-submit').click()");
+  await setInput(".review-dialog textarea", "Merci beaucoup");
+  await submitReview();
+  await waitFor("document.querySelector('.review-list')?.textContent.includes('Aucun avis à modérer')");
+  assert.deepEqual(await evaluate("window.reviewPosts.at(-1)"), { action: "approve", appointmentId: 57, expectedVersion: 2, reply: "Merci beaucoup" });
+  await reviewTab("Avis modérés");
+  await waitFor("document.querySelector('.review-response')?.textContent.includes('Merci beaucoup')");
+  assert.equal(await evaluate("document.querySelectorAll('.review-summary dt').length"), 4);
+  await evaluate("document.querySelector('.review-entry button').click()");
+  assert.equal(await evaluate("document.querySelector('.review-dialog textarea').value"), "Merci beaucoup");
+  await setInput(".review-dialog textarea", "À bientôt !");
+  await submitReview();
+  await waitFor("document.querySelector('.review-response')?.textContent.includes('À bientôt !')");
+  assert.deepEqual(await evaluate("window.reviewPosts.at(-1)"), { action: "reply", appointmentId: 57, expectedVersion: 3, reply: "À bientôt !" });
+  await reviewTab("Avis refusés");
+  await waitFor("document.querySelector('.review-list')?.textContent.includes('Aucun avis refusé')");
+  await reviewTab("Règles");
+  assert.match(await evaluate("document.querySelector('.review-rules').textContent"), /7 jours.*sans commentaire.*super-admin/s);
+  await reviewTab("Statistiques");
+  await waitFor("document.querySelectorAll('.review-breakdown tbody').length === 2");
+  assert.equal(await evaluate("window.reviewQuery.includeRejected"), "0");
+  await evaluate("document.querySelectorAll('.review-management .booking-toolbar button')[1].click()");
+  await evaluate("document.querySelector('.review-include input').click()");
+  await waitFor("window.reviewQuery?.includeRejected === '1' && !!document.querySelector('.review-breakdown')");
+  assert.deepEqual(await evaluate("window.reviewQuery"), { view: "statistics", from: "2026-11-16", to: "2026-11-19", includeRejected: "1" });
+  for (const width of [320, 1440]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 720, deviceScaleFactor: 1, mobile: width === 320 });
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth && Array.from(document.querySelectorAll('.review-breakdown')).every(el => el.scrollWidth <= el.clientWidth)"), true);
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: true });
+  await evaluate("document.querySelector('.pro-client-shortcut').click()");
+  await waitFor("!!document.querySelector('.client-directory-row')");
+  assert.equal(await evaluate("!!document.querySelector('.pro-review-alert')"), false);
+  await clientTool("Mes avis");
+  await waitFor("!!document.querySelector('.review-management')");
+  await evaluate("document.querySelector('.pro-client-shortcut').click()");
+  await waitFor("!!document.querySelector('.client-directory-row')");
+  console.log("Professional review alert, moderation conflicts, responses and statistics passed.");
   await clientTool("Champs personnalisés");
   await waitFor("!!document.querySelector('.client-field-settings .pro-settings-header button')");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
@@ -1660,6 +1777,7 @@ try {
   })()`);
   await evaluate("document.querySelector('.search-panel').requestSubmit()");
   await waitFor("document.querySelector('.salon-grid h2')?.textContent === 'Salon de Ghazaouet'");
+  assert.match(await evaluate("document.querySelector('.salon-grid .review-score').textContent"), /4[,.]3\/5 · 2 avis/);
   assert.deepEqual(await evaluate("window.directoryQuery"), { ville: "Ghazaouet", wilaya: "13", q: "coiffure" });
   await evaluate("void (window.originalSearchForm = document.querySelector('.results-filters'))");
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -1699,6 +1817,15 @@ try {
   await send("Page.navigate", { url: `${origin}/masalledereception/salons/1` });
   await waitFor("document.querySelector('.booking-content h1')?.textContent === 'Salon test'");
   assert.equal(await evaluate("document.querySelector('.booking-content .results-back').pathname"), "/masalledereception/recherche");
+  assert.equal(await evaluate("!!window.reviewQuery"), false, "the review list loads on demand");
+  await evaluate("document.querySelector('.salon-reviews-open').focus(); document.activeElement.click()");
+  await waitFor("document.querySelector('.review-dialog:modal .review-entry')?.textContent.includes('Accueil agréable')");
+  assert.equal(await evaluate("window.reviewQuery.salonId"), "1");
+  assert.match(await evaluate("document.querySelector('.review-response').textContent"), /Merci !/);
+  await evaluate("document.querySelector('.review-list .pagination button').click()");
+  await waitFor("document.querySelector('.review-entry')?.textContent.includes('شكراً')");
+  await key("Escape");
+  await waitFor("!document.querySelector('.review-dialog') && document.activeElement.matches('.salon-reviews-open')");
   const stepLabel = () => evaluate("document.querySelector('.booking-steps [aria-current=step]').textContent");
   assert.equal(await stepLabel(), "1. Prestation");
   await evaluate("document.querySelector('.booking-content input[name=bookingService][value=\"1\"]').click()");
@@ -2377,6 +2504,51 @@ try {
   await waitFor("window.location.pathname === '/masalledereception/espace-client'");
   assert.equal(await evaluate("window.location.origin"), origin);
 
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: true });
+  await send("Page.navigate", { url: `${origin}/masalledereception/espace-client?avis=57&avis=58` });
+  await waitFor("location.pathname.endsWith('/compte') && !!document.querySelector('.auth-form input[name=email]')");
+  assert.equal(await evaluate("location.search"), "");
+  await send("Page.navigate", { url: `${origin}/masalledereception/espace-client?avis=57` });
+  await waitFor("location.pathname.endsWith('/compte') && !!document.querySelector('.auth-form input[name=email]') && !document.querySelector('.auth-form button[type=submit]').disabled");
+  assert.equal(await evaluate("new URLSearchParams(location.search).get('retour')"), "/espace-client?avis=57");
+  await setInput(".auth-form input[name=email]", "client@example.test");
+  await setInput(".auth-form input[name=password]", "test-password");
+  await evaluate("document.querySelector('.auth-form button[type=submit]').click()");
+  await waitFor("document.querySelectorAll('.review-dialog:modal .review-stars').length === 4");
+  assert.equal(await evaluate("document.querySelector('.appointment-filters [aria-pressed=true]').textContent"), "Historique");
+  assert.equal(await evaluate("document.querySelector('.review-dialog').scrollWidth <= document.querySelector('.review-dialog').clientWidth"), true);
+  await submitReview();
+  assert.equal(await evaluate("window.reviewPosts.length"), 0);
+  await evaluate("document.querySelector('.review-stars input').focus()");
+  await key("ArrowDown");
+  assert.equal(await evaluate("document.querySelector('.review-stars input:checked').value"), "2");
+  for (const [name, value] of [["cleanliness", 4], ["atmosphere", 5], ["quality", 3]]) {
+    await evaluate(`document.querySelector('.review-stars input[name=${name}][value="${value}"]').click()`);
+  }
+  await setInput(".review-dialog textarea", "Merci · شكراً");
+  await evaluate("window.confirm = () => false; window.holdReview = true");
+  await key("Escape");
+  assert.equal(await evaluate("document.querySelector('.review-dialog:modal textarea').value"), "Merci · شكراً");
+  await submitReview();
+  await waitFor("!!window.releaseReview && document.querySelector('.review-dialog header button').disabled");
+  await key("Escape");
+  assert.equal(await evaluate("!!document.querySelector('.review-dialog:modal')"), true);
+  await evaluate("window.releaseReview()");
+  await waitFor("!document.querySelector('.review-dialog') && document.querySelector('.appointment-review')?.textContent === 'Modifier mon avis'");
+  assert.deepEqual(await evaluate("window.reviewPosts"), [{ action: "submit", appointmentId: "57", expectedVersion: 0,
+    ratings: { welcome: 2, cleanliness: 4, atmosphere: 5, quality: 3 }, comment: "Merci · شكراً" }]);
+  assert.equal(await evaluate("location.search"), "");
+  await evaluate("document.querySelector('.appointment-open').click()");
+  await waitFor("!!document.querySelector('.appointment-detail:not([hidden])')");
+  await evaluate("document.querySelector('.appointment-review').focus(); document.activeElement.click()");
+  await waitFor("document.querySelector('.review-dialog textarea')?.value === 'Merci · شكراً'");
+  assert.equal(await evaluate("document.querySelectorAll('.review-stars input:checked').length"), 4);
+  await key("Escape");
+  await waitFor("!document.querySelector('.review-dialog') && document.activeElement.matches('.appointment-review')");
+  assert.equal(await evaluate("!!document.querySelector('.appointment-detail:not([hidden])')"), true);
+  console.log("Public reviews, invitation login, rating keyboard input and review drafts passed.");
+
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await send("Page.navigate", { url: `${origin}/masalledereception/super-admin` });
   await waitFor("document.querySelector('#notification-settings-title')?.parentElement.textContent.includes('E-mail n° 11')");
   assert.match(await evaluate("document.querySelector('#notification-settings-title').parentElement.textContent"), /Erreur définitive.*Tentatives : 5\/5.*Reprise automatique.*Reprise possible à partir de/s);
@@ -2399,6 +2571,22 @@ try {
   await evaluate("window.notificationLoadFails = false; Array.from(document.querySelectorAll('#notification-settings-title ~ button')).find(b => b.textContent.includes('Actualiser')).click()");
   await waitFor("document.querySelector('#notification-settings-title').parentElement.textContent.includes('E-mail n° 11')");
   console.log("Super-admin notification tracking and retries passed.");
+  await evaluate("Array.from(document.querySelectorAll('.admin-section-nav button')).find(b => b.textContent === 'Avis à modérer').click()");
+  await waitFor("document.querySelector('.review-entry')?.textContent.includes('Salon test')");
+  assert.equal(await evaluate("window.reviewQuery.view"), "escalated");
+  await evaluate("document.querySelector('.review-entry .auth-submit').click()");
+  await waitFor("!!document.querySelector('.review-dialog:modal')");
+  assert.equal(await evaluate("!!document.querySelector('.review-dialog textarea')"), false);
+  await key("Escape");
+  await waitFor("!document.querySelector('.review-dialog')");
+  await evaluate("document.querySelector('.review-entry .review-reject').click()");
+  await waitFor("document.querySelectorAll('.review-reasons input').length === 4");
+  await submitReview();
+  assert.equal(await evaluate("window.reviewPosts.length"), 0);
+  await evaluate("document.querySelector('.review-reasons input[value=unrelated]').click()");
+  await submitReview();
+  await waitFor("document.querySelector('.review-list')?.textContent.includes('Aucun commentaire')");
+  assert.deepEqual(await evaluate("window.reviewPosts"), [{ action: "reject", appointmentId: 57, expectedVersion: 1, reason: "unrelated" }]);
   await evaluate("Array.from(document.querySelectorAll('.admin-section-nav button')).find(b => b.textContent === 'Contenus à valider').click()");
   await waitFor("document.querySelectorAll('.profile-review').length === 3");
   await evaluate("Array.from(document.querySelectorAll('.profile-review-queue .photo-tabs button')).find(b => b.textContent.includes('Descriptifs')).click()");

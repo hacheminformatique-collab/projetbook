@@ -133,6 +133,19 @@ function bookili_booking_date(mixed $value): DateTimeImmutable
     return $date;
 }
 
+function bookili_report_period(): array
+{
+    $today = bookili_now()->format('Y-m-d');
+    $from = bookili_calendar_date($_GET['from'] ?? $today);
+    $to = bookili_calendar_date($_GET['to'] ?? $today);
+    $page = isset($_GET['page']) ? bookili_id($_GET['page']) : 1;
+    if ($from < bookili_calendar_date('2000-01-01') || $to < $from || $to->format('Y-m-d') > $today
+        || $from->diff($to)->days > 365 || $page > 10000) {
+        bookili_json_response(422, ['error' => 'Sélectionnez une période passée ou en cours de 366 jours maximum.']);
+    }
+    return [$from, $to, $page];
+}
+
 function bookili_service(PDO $pdo, int $salonId, int $serviceId): array
 {
     $statement = $pdo->prepare('SELECT * FROM services WHERE id = :id AND salon_id = :salon_id AND is_active = 1');

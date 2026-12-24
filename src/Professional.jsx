@@ -4,6 +4,7 @@ import ProfessionalAgenda from "./ProfessionalAgenda.jsx";
 import AgendaCalendar from "./AgendaCalendar.jsx";
 import CashRegister, { CashOverview } from "./CashRegister.jsx";
 import ProfessionalClients from "./ProfessionalClients.jsx";
+import { ReviewManagement } from "./AppointmentReviews.jsx";
 import ClientFieldSettings from "./ClientCustomFields.jsx";
 import AgendaDisplaySettings from "./AgendaDisplaySettings.jsx";
 import { AgendaColor, CatalogOrder, ColorMark } from "./AgendaCatalogControls.jsx";
@@ -25,7 +26,7 @@ const mobileTabs = [
 const workspaceViews = {
   agenda: [["planning", "Planning"], ["waitlist", "Liste d’attente"], ["closures", "Fermetures exceptionnelles"], ["staff-absences", "Absences collaborateurs"]],
   caisse: [["cash", "Caisse et suivi des ventes"]],
-  clients: [["directory", "Fichier clients"]],
+  clients: [["directory", "Fichier clients"], ["reviews", "Mes avis"]],
   stats: [["stats", "Statistiques"]],
   admin: [["services", "Prestations"], ["staff", "Collaborateurs"], ["agenda-display", "Affichage agenda"], ["client-fields", "Champs des fiches clients"], ["salon", "Salon et horaires"], ["waitlist", "Liste d’attente"], ["profile", "Descriptif établissement"], ["photos", "Gestion des photos"]],
 };
@@ -51,6 +52,12 @@ export default function ProfessionalSpace() {
   const [directSale, setDirectSale] = useState(false);
   const [error, setError] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [reviewAlert, setReviewAlert] = useState(null);
+  const [reviewError, setReviewError] = useState("");
+  const reviewing = view === "reviews";
+  const reviewCount = reviewAlert?.pendingCount;
+  const editedCount = reviewAlert?.editedCount;
+  const alertLabel = `${reviewCount} avis à modérer${editedCount ? `, dont ${editedCount} modifié${editedCount > 1 ? "s" : ""}` : ""}`;
   const clientDraft = useRef("");
   const clientEditor = {
     status: clientDraft,
@@ -67,8 +74,10 @@ export default function ProfessionalSpace() {
           return;
         }
         const result = await apiRequest("professional-salon.php", { signal: controller.signal });
+        if (controller.signal.aborted) return;
         setSession(user);
         setConfiguration(result);
+        setReviewAlert(result.reviewAlert);
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause.message);
       }
@@ -76,6 +85,36 @@ export default function ProfessionalSpace() {
     load();
     return () => controller.abort();
   }, [navigate]);
+
+  useEffect(() => {
+    if (!session) return;
+    if (reviewing) {
+      setReviewError("");
+      return;
+    }
+    const controller = new AbortController();
+    let loading = false;
+    async function updateCount() {
+      if (document.hidden || loading) return;
+      loading = true;
+      try {
+        const result = await apiRequest("appointment-reviews.php?view=count", { signal: controller.signal });
+        if (!controller.signal.aborted) {
+          setReviewAlert(result);
+          setReviewError("");
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted) setReviewError(cause.message);
+      } finally { loading = false; }
+    }
+    const timer = window.setInterval(updateCount, 60000);
+    window.addEventListener("focus", updateCount);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", updateCount);
+    };
+  }, [session, reviewing]);
 
   async function logout() {
     if (!clientEditor.canLeave()) return;
@@ -85,15 +124,15 @@ export default function ProfessionalSpace() {
     } catch (cause) { setError(cause.message); }
   }
 
-  function openTab(value) {
-    if (value !== tab) {
+  function openTab(value, destination) {
+    if (value !== tab || (destination && destination !== view)) {
       if (!clientEditor.canLeave()) return false;
       setCreateSlot(null);
       setCashSaleId(null);
       setCashAppointment(null);
       setDirectSale(false);
       setTab(value);
-      setView(workspaceViews[value][0][0]);
+      setView(destination || workspaceViews[value][0][0]);
     }
     setMobileMenu(value === "admin");
     return true;
@@ -134,7 +173,7 @@ export default function ProfessionalSpace() {
   return (
     <div className={`pro-workspace${view === "planning" ? " pro-planning" : ""}${mobileMenu ? " pro-menu-open" : ""}`}>
       <header className="pro-topbar">
-        <Link className="pro-salon-name" to="/" onClick={leaveWorkspace} aria-label={`${configuration?.salon.name || "BOOKILI"} — Accueil BOOKILI`}>
+        <Link className="pro-salon-name" to="/" onClick={leaveWorkspace} title={configuration?.salon.name} aria-label={`${configuration?.salon.name || "BOOKILI"} — Accueil BOOKILI`}>
           {configuration?.salon.name || "BOOKILI"}
         </Link>
         {configuration && <nav className="pro-tabs" aria-label="Espace professionnel">
@@ -150,7 +189,12 @@ export default function ProfessionalSpace() {
           ))}
         </nav>}
         <div className="pro-session">
-          {configuration && <button className="pro-client-shortcut" type="button" disabled={cashBusy} aria-current={tab === "clients" ? "page" : undefined} onClick={() => openTab("clients")}>Clients</button>}
+          {reviewCount > 0 && !reviewing && <button className="pro-review-alert" type="button" disabled={cashBusy}
+            aria-label={alertLabel} title={alertLabel} onClick={() => openTab("clients", "reviews")}>
+            <span aria-hidden="true">★</span> {reviewCount > 99 ? "99+" : reviewCount} <span>avis<span> à modérer</span></span>
+            {editedCount > 0 && <span className="review-edited" aria-hidden="true">✎</span>}
+          </button>}
+          {configuration && <button className="pro-client-shortcut" type="button" disabled={cashBusy} aria-current={tab === "clients" ? "page" : undefined} onClick={() => openTab("clients", "directory")}>Clients</button>}
           {configuration && <button className="pro-mobile-menu" type="button" aria-expanded={mobileMenu} aria-controls="pro-sidebar" onClick={() => setMobileMenu(!mobileMenu)}>Menu</button>}
           {session && <button type="button" disabled={cashBusy} onClick={logout}>Se déconnecter</button>}
         </div>
@@ -180,6 +224,7 @@ export default function ProfessionalSpace() {
         </aside>}
         <main className="pro-panel">
           {error && <p className="form-message form-error" role="alert">{error}</p>}
+          {reviewError && !reviewing && <p className="form-message form-error" role="status">Compteur d’avis indisponible : {reviewError}</p>}
           {!configuration && !error && <p role="status">Chargement de votre espace…</p>}
           {configuration && <>
             <h1 className={view === "planning" ? "visually-hidden" : undefined}>{workspaceViews[tab].find(([value]) => value === view)[1]}</h1>
@@ -197,7 +242,9 @@ export default function ProfessionalSpace() {
               menuTarget={cashMenu} draft={cashDraft} setDraft={setCashDraft} busy={cashBusy} setBusy={setCashBusy}
               onAppointmentHandled={() => setCashAppointment(null)} onReturnToAgenda={() => openTab("agenda")} />}
             {view === "stats" && <CashOverview statistics />}
-            {view === "directory" && <ProfessionalClients csrfToken={session.csrfToken} clientEditor={clientEditor} onBook={bookClient} />}
+            {view === "directory" && <ProfessionalClients csrfToken={session.csrfToken} clientEditor={clientEditor} onBook={bookClient}
+              onReviews={() => openTab("clients", "reviews")} />}
+            {reviewing && <ReviewManagement csrfToken={session.csrfToken} pendingCount={reviewCount} onAlert={setReviewAlert} />}
             {view === "client-fields" && <ClientFieldSettings csrfToken={session.csrfToken} clientEditor={clientEditor} />}
             {view === "services" && <ServiceSettings csrfToken={session.csrfToken} />}
             {view === "staff" && <StaffSettings csrfToken={session.csrfToken} salonHours={configuration.hours} />}

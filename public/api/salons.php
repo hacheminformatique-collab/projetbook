@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/review-functions.php';
 bookili_require_method('GET');
 
 try {
@@ -51,6 +51,7 @@ try {
         bookili_json_response(200, [
             'salon' => $salon, 'services' => $services, 'hours' => $statement->fetchAll(),
             'profileEntries' => $profileEntries, 'photos' => $photos,
+            'reviewSummary' => bookili_review_summaries($pdo, [$salon['id']])[$salon['id']] ?? null,
         ]);
     }
 
@@ -138,9 +139,11 @@ try {
             ];
         }
         $next = bookili_next_slots($pdo, $services, bookili_now()->setTime(0, 0));
+        $summaries = bookili_review_summaries($pdo, array_column($salons, 'id'));
         foreach ($salons as &$salon) {
             $id = $salon['id'];
             $salon['nextSlot'] = $next[$id] ?? null;
+            $salon['reviewSummary'] = $summaries[$id] ?? null;
         }
         unset($salon);
     }

@@ -5,6 +5,7 @@ import { createBookingCalendarEvent } from "./lib/booking-calendar.js";
 import { validAppointmentPrice, validAppointmentServiceDetails, validAppointmentVersion, validServiceDetails } from "./lib/appointment-services.js";
 import { getWilayaName } from "./data/algerian-wilayas.js";
 import { JoinWaitlist } from "./Waitlist.jsx";
+import { ClientReview, PublicReviews, ReviewScore } from "./AppointmentReviews.jsx";
 
 function useFavorites(csrfToken) {
   const [salons, setSalons] = useState(null);
@@ -154,6 +155,7 @@ export function DirectoryResults({ position }) {
             </div>}
             <p className="eyebrow">{getWilayaName(salon.wilaya_code)}</p>
             <h2>{salon.name}</h2>
+            {salon.reviewSummary?.total > 0 && <ReviewScore score={salon.reviewSummary.score} total={salon.reviewSummary.total} />}
             <p>{salon.address}, {salon.city}</p>
             <p>À partir de {priceLabel(salon.from_price)}</p>
             {salon.nextSlot ? <Link className="next-slot" to={slotLink(salon)}
@@ -227,6 +229,7 @@ export function SalonPage() {
           <>
             <p className="eyebrow">{getWilayaName(result.salon.wilaya_code)} · {result.salon.city}</p>
             <h1>{result.salon.name}</h1>
+            <PublicReviews salonId={salonId} summary={result.reviewSummary} />
             <p>{result.salon.address}</p>
             <a href={`tel:${result.salon.phone_number}`}>{result.salon.phone_number}</a>
             {favorites.error && <p className="form-message form-error" role="alert">Favoris indisponibles : {favorites.error}</p>}
@@ -632,8 +635,8 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
   );
 }
 
-export function Appointments({ csrfToken, professional = false }) {
-  const [filter, setFilter] = useState("upcoming");
+export function Appointments({ csrfToken, professional = false, reviewId, onReview }) {
+  const [filter, setFilter] = useState(reviewId ? "past" : "upcoming");
   const [date, setDate] = useState(algerianDate());
   const [page, setPage] = useState(1);
   const [staffId, setStaffId] = useState("");
@@ -690,10 +693,18 @@ export function Appointments({ csrfToken, professional = false }) {
     const query = new URLSearchParams(professional ? { date, page } : { filter, page });
     if (professional && staffId) query.set("staffId", staffId);
     apiRequest(`appointments.php?${query}`, { signal: controller.signal })
-      .then((response) => { setResult(response); setStaleIds([]); })
+      .then((response) => { if (!controller.signal.aborted) { setResult(response); setStaleIds([]); } })
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); });
     return () => controller.abort();
   }, [professional, date, filter, page, staffId, refresh]);
+
+  function reviewSaved({ message, review }) {
+    setResult((current) => current && ({
+      ...current, appointments: current.appointments.map((item) => String(item.id) === reviewId ? { ...item, review } : item),
+    }));
+    setNotice(message);
+    onReview(null);
+  }
 
   async function cancel(appointment) {
     if (!validAppointmentVersion(appointment.version) || staleIds.includes(appointment.id)) return;
@@ -820,6 +831,10 @@ export function Appointments({ csrfToken, professional = false }) {
                 {editable && <button className="review-reject" type="button" disabled={working || !hasVersion || stale} onClick={() => cancel(appointment)}>{professional ? "Annuler" : "Annuler le rendez-vous"}</button>}
               </div>}
               </div>
+              {past && appointment.review && <button type="button" className="admin-nav-link appointment-review" aria-haspopup="dialog"
+                onClick={() => { setNotice(""); onReview(appointment.id); }}>
+                {!appointment.review.status ? "Donner mon avis" : appointment.review.canEdit ? "Modifier mon avis" : "Voir mon avis"}
+              </button>}
             </article>
           );
         })}
@@ -828,6 +843,7 @@ export function Appointments({ csrfToken, professional = false }) {
         {page > 1 && <button className="admin-nav-link" onClick={() => setPage(page - 1)} type="button">Précédent</button>}
         {result.hasMore && <button className="admin-nav-link" onClick={() => setPage(page + 1)} type="button">Suivant</button>}
       </nav>}
+      {reviewId && <ClientReview key={reviewId} appointmentId={reviewId} csrfToken={csrfToken} onClose={() => onReview(null)} onSaved={reviewSaved} />}
     </section>
   );
 }

@@ -115,7 +115,7 @@ if ($pdo instanceof PDO) {
         'salons', 'salon_profile_entries', 'salon_photos', 'services', 'salon_hours', 'salon_closures',
         'service_price_batches', 'service_price_changes', 'waitlist_entries', 'waitlist_services',
         'staff_members', 'staff_hours', 'staff_absences', 'staff_services', 'salon_clients', 'salon_client_fields', 'salon_client_values',
-        'appointments', 'appointment_private_notes',
+        'appointments', 'appointment_private_notes', 'appointment_reviews',
         'professional_client_notes', 'appointment_services', 'notification_outbox', 'products', 'stock_movements', 'stock_suppliers',
         'stock_orders', 'stock_order_items', 'stock_order_receipts', 'stock_batches',
         'cash_sales', 'cash_sale_lines', 'cash_tickets', 'cash_ticket_lines', 'gift_cards', 'gift_card_events',
@@ -151,10 +151,12 @@ if ($pdo instanceof PDO) {
         'staff_members' => ['display_order', 'agenda_color'],
         'products' => ['category', 'max_stock_quantity', 'supplier_id'],
         'stock_movements' => ['is_count'],
-        'appointments' => ['notification_version', 'no_show_at'],
+        'appointments' => ['notification_version', 'no_show_at', 'booking_source'],
+        'appointment_reviews' => ['appointment_id', 'welcome', 'cleanliness', 'atmosphere', 'quality', 'review_text',
+            'submitted_at', 'status', 'rejection_reason', 'salon_reply', 'moderated_at', 'moderated_by', 'revision'],
         'salon_hours' => ['pause_starts_at', 'pause_ends_at'],
         'staff_hours' => ['pause_starts_at', 'pause_ends_at'],
-        'notification_outbox' => ['appointment_version', 'locked_at'],
+        'notification_outbox' => ['appointment_version', 'locked_at', 'kind'],
         'marketing_campaigns' => ['request_key', 'expected_recipients'],
         'marketing_campaign_recipients' => ['locked_at', 'last_error'],
     ];
@@ -175,6 +177,15 @@ if ($pdo instanceof PDO) {
         'Colonnes requises par les migrations récentes présentes',
         $missingColumns === [],
         $missingColumns === [] ? '' : 'Colonnes manquantes : ' . implode(', ', $missingColumns) . '. Appliquez les migrations requises dans l’ordre.',
+    );
+    $kinds = $pdo->query(
+        "SELECT column_type FROM information_schema.columns
+         WHERE table_schema = DATABASE() AND table_name = 'notification_outbox' AND column_name = 'kind'"
+    )->fetchColumn();
+    preflight_result(
+        'Notifications des avis disponibles',
+        is_string($kinds) && str_contains($kinds, "'review_invitation'") && str_contains($kinds, "'review_rejected'"),
+        'Types de notification des avis manquants. Vérifiez la migration 038.',
     );
     if (!$missing && !$missingColumns) {
         $unlinked = $pdo->query(

@@ -112,7 +112,7 @@ function ClientTools({ mode, csrfToken, clientEditor, onClose, onSaved }) {
 
 const emptySearch = { search: "", query: "", page: 1 };
 
-export default function ProfessionalClients({ csrfToken, clientEditor, onBook }) {
+export default function ProfessionalClients({ csrfToken, clientEditor, onBook, onReviews }) {
   const [mode, setMode] = useState("list");
   const deleted = mode === "deleted";
   const directoryFilters = useState(emptySearch);
@@ -224,6 +224,7 @@ export default function ProfessionalClients({ csrfToken, clientEditor, onBook })
     {deleted ? <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => showList()}>← Retour au fichier clients</button>
     : selectedId === null && <div className="client-tools-actions">
       <button className="auth-submit" type="button" disabled={restoring} onClick={() => setMode("create")}>+ Nouveau client</button>
+      <button className="admin-nav-link" type="button" disabled={restoring} onClick={onReviews}>Mes avis</button>
       <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => setMode("duplicates")}>Doublons possibles</button>
       <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => setMode("fields")}>Champs personnalisés</button>
       <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => showList("deleted")}>Fiches supprimées</button>

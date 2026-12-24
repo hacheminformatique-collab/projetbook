@@ -20,6 +20,9 @@ référence ne sont pas distribués avec le site.
   de gestion client, de stock, de cartes cadeaux et d'abonnements. Les tests
   décrits plus bas couvrent une partie importante de ces parcours ; la recette
   complète sur l’hébergement et sur appareils réels reste à faire.
+- Les clients peuvent noter les rendez-vous pris en ligne. Les salons
+  modèrent les avis, répondent et consultent les statistiques ; le super-admin
+  traite les commentaires restés sans décision pendant sept jours.
 - Les campagnes disposent de l'aperçu et de la confirmation d'audience, de
   reprises après rechargement, d'une protection contre les créations en double
   et de filtres d'historique par recherche, statut et période.
@@ -162,9 +165,16 @@ vérifie dans la même installation jetable les détails absents et incomplets
 avant encaissement. Ce test modifie temporairement des données.
 Après `tests/professional-agenda.py`, `BOOKILI_DISPOSABLE_TEST=1 php tests/notification-worker.php`
 teste les livraisons, reprises et traitements concurrents avec une boîte aux
-lettres simulée, y compris les alertes de liste d’attente et leurs liens
-de réservation. Il modifie la file d'attente et nécessite impérativement la
+lettres simulée, y compris les alertes de liste d’attente et les invitations
+à donner un avis. Il modifie la file d'attente et nécessite impérativement la
 même base jetable, PDO MySQL et `BOOKILI_CONFIG_PATH` configuré pour le test.
+Sur une **nouvelle base jetable** préparée par `tests/professional-agenda.py`,
+`BOOKILI_DISPOSABLE_TEST=1 BOOKILI_TEST_URL=http://localhost:8765 php tests/appointment-reviews.php`
+vérifie l’origine des rendez-vous, les e-mails simulés, les délais, les
+modifications et décisions concurrentes, les réponses, les statistiques et
+la confidentialité des avis. Utiliser plusieurs workers PHP, PDO MySQL, PHP
+cURL et le même `BOOKILI_CONFIG_PATH` que pour l’API de test. Ce scénario
+modifie les rendez-vous, la file d’envoi et l’état d’un compte.
 Sur une autre base jetable préparée par `tests/professional-agenda.py`,
 `BOOKILI_DISPOSABLE_TEST=1 BOOKILI_TEST_URL=http://localhost:8765 php tests/notification-admin.php`
 vérifie les cinq échecs, les délais de reprise, les droits et le suivi
@@ -263,18 +273,22 @@ migrations à importer dans phpMyAdmin est :
 `database/migrations/034_client_favorites.sql`, puis
 `database/migrations/035_salon_clients_and_skills.sql`, puis
 `database/migrations/036_client_fields_and_agenda.sql`, puis
-`database/migrations/037_service_prices_and_waitlist.sql`. Les nouvelles
+`database/migrations/037_service_prices_and_waitlist.sql`, puis
+`database/migrations/038_appointment_reviews.sql`. Les nouvelles
 installations utilisent directement `database/schema.sql`.
 
 Après sauvegarde, suspendre les prises de rendez-vous et les modifications
-du catalogue pendant la mise à jour.
+du catalogue ainsi que le cron `send-notifications.php` pendant la mise à jour.
 La **035** initialise le fichier de chaque salon à partir de ses rendez-vous
 sans fusion ni restriction des collaborateurs. La **036** ajoute la corbeille,
-les champs privés, l’ordre et les couleurs. Sur une base à jour jusqu’à la
-036, appliquer **uniquement la 037 si elle manque**, puis téléverser le
-contenu actualisé de `dist/` (interface et API ensemble). La 037 initialise
-l’historique des tarifs sans changer les prix et laisse la liste d’attente
-désactivée. **Ne pas rejouer la 036 ni la 037** : elles ajoutent des colonnes.
+les champs privés, l’ordre et les couleurs. La **037** initialise l’historique
+des tarifs sans changer les prix et laisse la liste d’attente désactivée.
+Sur une base à jour jusqu’à la 037, appliquer **uniquement la 038 si elle
+manque**, puis téléverser le contenu actualisé de `dist/` (interface et API
+ensemble). La **038** ajoute les avis, l’origine des nouveaux rendez-vous et
+les types d’e-mails associés. Les anciens rendez-vous restent d’origine
+inconnue et ne déclenchent pas d’invitation. **Ne pas rejouer les migrations
+036 à 038** : elles ajoutent des colonnes.
 Si le contrôle ci-dessous signale des rattachements manquants, seule la 035
 peut être relancée pour les compléter sans modifier les fiches existantes.
 
@@ -289,7 +303,8 @@ Le script ne modifie pas la base et n'affiche aucun identifiant. Il vérifie la
 configuration privée, la connexion MySQL/MariaDB, les tables et des colonnes
 critiques des migrations récentes. Corriger chaque `[FAIL]` avant d'utiliser
 le site. L'absence de `setup_token` après la création du premier super-admin
-est attendue ; sa présence est signalée comme avertissement. Cette vérification
+est attendue ; sa présence est signalée comme avertissement. Réactiver le
+cron et les réservations après le contrôle. Cette vérification
 ne prouve pas la livraison des e-mails, l'exécution du cron, le fonctionnement
 de `mod_rewrite`, le DNS/HTTPS, ni la possibilité réelle de restaurer une
 sauvegarde : contrôler ces points séparément et effectuer un parcours de test
@@ -346,8 +361,8 @@ processus Node.js à maintenir sur le serveur.
 
 Pour les e-mails, créez dans cPanel une adresse d'expédition sur votre domaine,
 puis renseignez `mail_from` et `mail_from_name` dans
-`bookili-config.php` (hors de `public_html`). Pour les campagnes et les alertes
-de liste d’attente, ajoutez aussi
+`bookili-config.php` (hors de `public_html`). Pour les campagnes, les alertes
+de liste d’attente et les avis, ajoutez aussi
 `public_url` avec l’URL HTTPS publique exacte de BOOKILI, sous-dossier compris
 (par exemple `https://exemple.dz/masalledereception`). Les campagnes ne ciblent
 que les clients actifs ayant explicitement coché leur consentement ; celui-ci
@@ -393,6 +408,15 @@ Ajoutez des tâches cron cPanel, par exemple :
 */15 * * * * /usr/local/bin/php /home/UTILISATEUR_CPANEL/public_html/api/send-notifications.php
 */15 * * * * /usr/local/bin/php /home/UTILISATEUR_CPANEL/public_html/api/send-campaigns.php
 ```
+
+**Avis clients :** `send-notifications.php` prépare jusqu’à 25 invitations
+par passage pour les rendez-vous en ligne terminés, confirmés et sans avis.
+Le traitement commence à 20 h (heure d’Algérie) pour les visites du jour et
+rattrape les visites des jours précédents terminées depuis moins de sept jours.
+L’éligibilité est revérifiée avant l’envoi. Le même cron traite les refus et
+publie à l’échéance les notes sans commentaire. Aucun cron supplémentaire
+n’est nécessaire. Vérifier en préproduction la réception et le retour au bon
+rendez-vous après connexion depuis le lien HTTPS.
 
 **Liste d’attente :** `send-notifications.php` traite les demandes après les
 e-mails de rendez-vous. Aucun cron supplémentaire n’est nécessaire. À chaque
@@ -680,6 +704,36 @@ dans la fiche. Ils ne bloquent ni la note permanente, ni la réservation pour
 une fiche existante, ni la réservation en ligne. Ils ne remplacent pas les
 informations d’identité du compte BOOKILI.
 
+**Avis clients.** Dans **Mes rendez-vous → Historique → Donner mon avis**,
+le client peut noter un rendez-vous dès sa fin s’il l’a réservé en ligne
+et qu’il n’est ni annulé ni marqué « non présenté ». Un déplacement ne
+change pas l’origine de la réservation. Le lien `/espace-client?avis=…`
+demande le compte ayant réservé ; il ne publie rien à lui seul. Le client
+dispose de sept jours à compter de l’envoi de l’invitation ou, à défaut, de
+la fin du rendez-vous. Il note l’accueil, la propreté, le cadre et l’ambiance
+et la qualité de la prestation de 1 à 5 étoiles. Le commentaire est facultatif.
+Un seul avis est possible par rendez-vous ; il reste modifiable pendant ce
+délai tant qu’il est en attente de décision du salon.
+
+**Clients → Mes avis** regroupe les avis à modérer, modérés et refusés, les
+règles et les statistiques. L’alerte de l’en-tête ouvre les avis à traiter
+et signale les modifications. Le salon a sept jours après le dépôt ou la
+dernière modification pour valider avec ou sans réponse, ou refuser pour
+un motif communiqué par e-mail : propos injurieux, menaçants, discriminatoires
+ou illicites, spam, avis sans rapport avec la prestation ou contenu commercial.
+Une note basse n’est pas un motif de refus. Seul le salon peut ajouter ou
+modifier sa réponse publique.
+
+**Après sept jours sans décision**, les notes sans commentaire sont publiées
+au prochain passage du cron. Les textes restent privés et apparaissent dans
+**Super-admin → Avis à modérer** pour une décision explicite. Seuls les avis
+validés comptent dans la note publique. La fiche du salon affiche les avis
+sans identité du client ; éviter les données personnelles dans les textes.
+**Statistiques avis** filtre par date de dépôt ou de dernière modification
+de l’avis, hors avis en attente. Inclure les refus dans ce rapport ne change
+pas la moyenne publique. Un rendez-vous combiné compte une fois pour son
+collaborateur et une fois par prestation.
+
 **Périmètre de cette version :**
 - Un agenda par établissement, avec plusieurs rendez-vous simultanés possibles
   si les collaborateurs sont différents. Un rendez-vous historique sans
@@ -892,7 +946,7 @@ Le schéma MySQL crée les tables `accounts`, `client_profiles`,
 `registration_rate_limits`, `professional_applications`,
 `professional_profiles`, `salons`, `salon_clients`, `salon_client_fields`, `salon_client_values`,
 `services`, `staff_members`, `staff_services`, `platform_setup`,
-`homepage_image`, `salon_hours`, `salon_closures`, `appointments`, `notification_outbox`,
+`homepage_image`, `salon_hours`, `salon_closures`, `appointments`, `appointment_reviews`, `notification_outbox`,
 `products`, `stock_movements`, `cash_sales` et `cash_sale_lines`.
 Pour une
 base ayant déjà reçu la première version du schéma MySQL, appliquez
@@ -931,5 +985,6 @@ base ayant déjà reçu la première version du schéma MySQL, appliquez
 `database/migrations/034_client_favorites.sql` et
 `database/migrations/035_salon_clients_and_skills.sql` et
 `database/migrations/036_client_fields_and_agenda.sql` et
-`database/migrations/037_service_prices_and_waitlist.sql`, dans cet ordre,
+`database/migrations/037_service_prices_and_waitlist.sql` et
+`database/migrations/038_appointment_reviews.sql`, dans cet ordre,
 uniquement si ces migrations ne sont pas déjà appliquées.

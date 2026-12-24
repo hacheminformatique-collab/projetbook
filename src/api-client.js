@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 export const apiUrl = (path) => `${import.meta.env.BASE_URL}api/${path}`;
 
 export async function apiRequest(path, { body, csrfToken, signal } = {}) {
@@ -23,6 +25,21 @@ export async function apiRequest(path, { body, csrfToken, signal } = {}) {
     throw error;
   }
   return result;
+}
+
+export function useApiData(path, revision = 0) {
+  const [response, setResponse] = useState(null);
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    apiRequest(path, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setResponse({ path, revision, data }); })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setResponse((last) => ({ path, revision, error: cause.message, previousData: last?.data ?? last?.previousData }));
+      });
+    return () => controller.abort();
+  }, [path, revision]);
+  return response && response.path === path && response.revision === revision ? response : { previousData: response?.data ?? response?.previousData };
 }
 
 export function algerianDate(offset = 0) {

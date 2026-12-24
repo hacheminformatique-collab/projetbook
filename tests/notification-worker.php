@@ -190,6 +190,20 @@ try {
     check(!$pdo->query('SELECT COUNT(*) FROM waitlist_entries')->fetchColumn()
         && !$pdo->query('SELECT COUNT(*) FROM waitlist_services')->fetchColumn(), 'Expired requests were not removed.');
     echo "Waitlist delivery, closure checks, retry and concurrent dispatch passed.\n";
+
+    $visit = $pdo->query("SELECT id FROM appointments WHERE booking_source = 'online' AND status = 'confirmed' ORDER BY id LIMIT 1")->fetchColumn();
+    check((bool) $visit, 'Missing online booking.');
+    $yesterday = bookili_now()->modify('-1 day')->format('Y-m-d');
+    $pdo->prepare('UPDATE appointments SET starts_at = ?, ends_at = ? WHERE id = ?')
+        ->execute(["$yesterday 10:00", "$yesterday 11:00", $visit]);
+    $before = file_get_contents($mailbox);
+    $workers[] = startWorker();
+    $workers[] = startWorker();
+    while ($workers) finishWorker(array_shift($workers));
+    $invitation = substr(file_get_contents($mailbox), strlen($before));
+    check(substr_count($invitation, '--- BOOKILI TEST MESSAGE ---') === 1
+        && str_contains($invitation, "/espace-client?avis=$visit"), 'Concurrent workers must send a single review invitation.');
+    echo "Concurrent review invitation passed.\n";
 } finally {
     if ($lockPdo->inTransaction()) $lockPdo->rollBack();
     foreach ($workers as $worker) {

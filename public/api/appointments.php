@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/salon-clients.php';
 require_once __DIR__ . '/waitlist-functions.php';
+require_once __DIR__ . '/review-functions.php';
 
 $method = bookili_booking_method();
 $data = $method === 'POST' ? bookili_read_json() : [];
@@ -65,8 +66,11 @@ try {
                     'duration_minutes' => (int) $row['duration_minutes'], 'price_dzd' => (int) $row['price_dzd'],
                 ];
             }
+            $reviews = $filter === 'past' ? bookili_client_reviews($pdo, (int) $account['id'], $ids) : [];
             foreach ($appointments as &$appointment) {
                 $appointment['services'] = $services[$appointment['id']] ?? [];
+                $review = $reviews[$appointment['id']] ?? null;
+                if ($review) $appointment['review'] = ['status' => $review['status'], 'canEdit' => $review['canEdit']];
             }
             unset($appointment);
         }
@@ -236,9 +240,9 @@ try {
                     'INSERT INTO salon_clients (salon_id, client_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE client_id = client_id'
                 )->execute([$salonId, $clientId]);
             }
-            $sql = 'INSERT INTO appointments (salon_id, client_id, service_id, staff_id, service_name, price_dzd, starts_at, ends_at)
-                    VALUES (:salon_id, :client_id, :service_id, :staff_id, :service_name, :price, :starts, :ends)';
-            $params += ['salon_id' => $salonId, 'client_id' => $clientId];
+            $sql = 'INSERT INTO appointments (salon_id, client_id, service_id, staff_id, service_name, price_dzd, starts_at, ends_at, booking_source)
+                    VALUES (:salon_id, :client_id, :service_id, :staff_id, :service_name, :price, :starts, :ends, :source)';
+            $params += ['salon_id' => $salonId, 'client_id' => $clientId, 'source' => $professional ? 'salon' : 'online'];
         } else {
             $sql = 'UPDATE appointments SET service_id = :service_id, staff_id = :staff_id, service_name = :service_name, price_dzd = :price,
                     starts_at = :starts, ends_at = :ends, notification_version = notification_version + 1 WHERE id = :id';

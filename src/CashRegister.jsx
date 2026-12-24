@@ -1,24 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { algerianDate, apiRequest, apiUrl, appointmentDate, priceLabel } from "./api-client.js";
+import { algerianDate, apiRequest, apiUrl, appointmentDate, priceLabel, useApiData } from "./api-client.js";
 import Inventory from "./Inventory.jsx";
+import ReportPeriod, { currentReportPeriod } from "./ReportPeriod.jsx";
 
 const endpoint = "professional-cash.php";
 const methods = { cash: "Espèces", card: "Carte", transfer: "Virement", other: "Autre", gift_card: "Carte cadeau" };
 
 function useCashData(query, revision = 0, api = endpoint) {
-  const [response, setResponse] = useState(null);
-  useEffect(() => {
-    if (!query) return undefined;
-    const controller = new AbortController();
-    apiRequest(`${api}?${query}`, { signal: controller.signal })
-      .then((data) => { if (!controller.signal.aborted) setResponse({ query, revision, data }); })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setResponse((last) => ({ query, revision, error: cause.message, previousData: last?.data ?? last?.previousData }));
-      });
-    return () => controller.abort();
-  }, [api, query, revision]);
-  return response?.query === query && response.revision === revision ? response : { previousData: response?.data ?? response?.previousData };
+  return useApiData(query && `${api}?${query}`, revision);
 }
 
 function Feedback({ notice }) {
@@ -186,21 +176,8 @@ function PendingTickets({ csrfToken, revision, draft, onBusy, onChanged, onResum
   </section>;
 }
 
-function currentCashPeriod(unit) {
-  const today = algerianDate();
-  let from = today;
-  if (unit === "week") {
-    const monday = new Date(`${today}T12:00:00Z`);
-    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
-    from = monday.toISOString().slice(0, 10);
-  } else if (unit === "month") from = `${today.slice(0, 7)}-01`;
-  else if (unit === "year") from = `${today.slice(0, 4)}-01-01`;
-  return { from, to: today };
-}
-
 export function CashOverview({ revision = 0, statistics = false }) {
-  const [dates, setDates] = useState(() => currentCashPeriod(statistics ? "month" : "day"));
-  const [period, setPeriod] = useState(dates);
+  const [period, setPeriod] = useState(() => currentReportPeriod(statistics ? "month" : "day"));
   const [staff, setStaff] = useState("all");
   const filters = statistics ? { ...period, staff } : period;
   const query = new URLSearchParams({ view: statistics ? "statistics" : "overview", ...filters }).toString();
@@ -213,24 +190,7 @@ export function CashOverview({ revision = 0, statistics = false }) {
       <div><h2>{statistics ? "Statistiques" : "Synthèse de caisse"}</h2><p>Ventes, annulations et règlements enregistrés pour la période choisie.</p></div>
       <button className="admin-nav-link" type="button" onClick={() => window.print()}>Imprimer</button>
     </header>
-    {statistics && <div className="booking-toolbar" role="group" aria-label="Période en cours">
-      {[["day", "Jour"], ["week", "Semaine"], ["month", "Mois"], ["year", "Année"]].map(([unit, label]) => (
-        <button className="admin-nav-link" key={unit} type="button" onClick={() => {
-          const next = currentCashPeriod(unit);
-          setDates(next);
-          setPeriod(next);
-        }}>{label}</button>
-      ))}
-    </div>}
-    <form className="booking-toolbar" onSubmit={(event) => {
-      event.preventDefault();
-      const fields = new FormData(event.currentTarget);
-      setPeriod({ from: fields.get("from"), to: fields.get("to") });
-    }}>
-      <label>Du<input name="from" type="date" required max={algerianDate()} value={dates.from} onChange={(event) => setDates({ ...dates, from: event.target.value })} /></label>
-      <label>Au<input name="to" type="date" required max={algerianDate()} value={dates.to} onChange={(event) => setDates({ ...dates, to: event.target.value })} /></label>
-      <button className="admin-nav-link" type="submit">Afficher la période</button>
-    </form>
+    <ReportPeriod period={period} onApply={setPeriod} presets={statistics} />
     {statistics && <div className="booking-toolbar">
       <label>Équipe<select value={staff} onChange={(event) => setStaff(event.target.value)}>
         <option value="all">Toute l’équipe</option>
@@ -660,7 +620,7 @@ function CashDrawer({ csrfToken, onBusy }) {
 }
 
 function CashReports({ revision, onSelect }) {
-  const [period, setPeriod] = useState(() => currentCashPeriod("month"));
+  const [period, setPeriod] = useState(() => currentReportPeriod("month"));
   const [kind, setKind] = useState("service");
   const [page, setPage] = useState(1);
   const isVoids = kind === "voids";
@@ -736,7 +696,7 @@ function CashReports({ revision, onSelect }) {
 }
 
 function Payments({ revision, onSelect }) {
-  const [filters, setFilters] = useState(() => ({ ...currentCashPeriod("day"), method: "" }));
+  const [filters, setFilters] = useState(() => ({ ...currentReportPeriod("day"), method: "" }));
   const [page, setPage] = useState(1);
   const { data, error } = useCashData(new URLSearchParams({ view: "payments", ...filters, page }).toString(), revision);
   return <section className="client-card cash-payments">

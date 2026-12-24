@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/review-functions.php';
 
 $method = bookili_booking_method();
 $data = $method === 'POST' ? bookili_read_json() : [];
@@ -80,7 +80,10 @@ try {
     $salon = bookili_own_salon($pdo, (int) $account['id']);
     $statement = $pdo->prepare('SELECT weekday, opens_at, closes_at, pause_starts_at, pause_ends_at FROM salon_hours WHERE salon_id = :id ORDER BY weekday');
     $statement->execute(['id' => $salon['id']]);
-    bookili_json_response(200, ['salon' => $salon, 'hours' => $statement->fetchAll()]);
+    bookili_json_response(200, [
+        'salon' => $salon, 'hours' => $statement->fetchAll(),
+        'reviewAlert' => bookili_review_alert($pdo, (int) $salon['id']),
+    ]);
 } catch (Throwable $error) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
     bookili_database_error($error);

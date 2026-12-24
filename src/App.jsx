@@ -2,6 +2,7 @@ import { Link, Route, Routes, useLocation, useNavigate, useSearchParams } from "
 import { useEffect, useRef, useState } from "react";
 import { algerianWilayas, beautyCategories, getWilayaName, isWilayaCode } from "./data/algerian-wilayas.js";
 import { Appointments, ClientFavorites, DirectoryResults, SalonPage } from "./Booking.jsx";
+import { ReviewManagement } from "./AppointmentReviews.jsx";
 import Waitlist from "./Waitlist.jsx";
 import ProfessionalSpace from "./Professional.jsx";
 import PasswordReset from "./PasswordReset.jsx";
@@ -232,7 +233,10 @@ function ComingSoon({ audience, title, description }) {
   );
 }
 
+const clientReviewLink = /^\/espace-client\?avis=([1-9][0-9]{0,18})$/;
+
 function isSafeClientReturn(value) {
+  if (clientReviewLink.test(value)) return true;
   const match = /^\/salons\/[1-9][0-9]*(?:\?([^#]*))?$/.exec(value);
   if (!match) return false;
   const params = new URLSearchParams(match[1] || "");
@@ -926,8 +930,13 @@ function SuperAdminDashboard({ account, csrfToken, onLogout }) {
           <button type="button" className={section === "billing" ? "selected" : ""} onClick={() => setSection("billing")}>Forfaits et comptabilité</button>
           <button type="button" className={section === "campaigns" ? "selected" : ""} onClick={() => setSection("campaigns")}>Campagnes</button>
           <button type="button" className={section === "profile-reviews" ? "selected" : ""} onClick={() => setSection("profile-reviews")}>Contenus à valider</button>
+          <button type="button" className={section === "reviews" ? "selected" : ""} onClick={() => setSection("reviews")}>Avis à modérer</button>
         </nav>
-        {section === "accounts" ? <><h1>Gestion des comptes</h1><AdminAccounts csrfToken={csrfToken} /></> : section === "billing" ? <><h1>Forfaits et comptabilité</h1><AdminBilling csrfToken={csrfToken} /></> : section === "campaigns" ? <><h1>Campagnes marketing</h1><AdminCampaigns key={account.id} accountId={account.id} csrfToken={csrfToken} /></> : section === "profile-reviews" ? <><h1>Contenus d’établissement à valider</h1><AdminProfileReviews csrfToken={csrfToken} /></> : <>
+        {section === "accounts" ? <><h1>Gestion des comptes</h1><AdminAccounts csrfToken={csrfToken} /></>
+          : section === "billing" ? <><h1>Forfaits et comptabilité</h1><AdminBilling csrfToken={csrfToken} /></>
+          : section === "campaigns" ? <><h1>Campagnes marketing</h1><AdminCampaigns key={account.id} accountId={account.id} csrfToken={csrfToken} /></>
+          : section === "profile-reviews" ? <><h1>Contenus d’établissement à valider</h1><AdminProfileReviews csrfToken={csrfToken} /></>
+          : section === "reviews" ? <><h1>Avis à modérer</h1><ReviewManagement admin csrfToken={csrfToken} /></> : <>
         <h1>Page d’accueil</h1>
         <NotificationSettings csrfToken={csrfToken} />
         <section className="client-card" aria-labelledby="homepage-image-title">
@@ -990,6 +999,7 @@ function NotificationSettings({ csrfToken }) {
   const kinds = {
     confirmation: "Confirmation", rescheduled: "Modification", cancelled: "Annulation",
     reminder_7d: "Rappel à J−7", reminder_1d: "Rappel à J−1",
+    review_invitation: "Invitation à donner un avis", review_rejected: "Refus d’un avis",
   };
   const reasons = {
     interrupted: "Envoi interrompu cinq fois.",
@@ -1010,7 +1020,7 @@ function NotificationSettings({ csrfToken }) {
             <div><dt>Dernier envoi accepté</dt><dd>{status.lastSent || "Aucun"}</dd></div>
             <div><dt>Prochain envoi possible</dt><dd>{status.nextSend || "Aucun"}</dd></div>
           </dl>
-          <p>Le cron cPanel doit exécuter <code>php /home/UTILISATEUR_CPANEL/public_html/api/send-notifications.php</code> régulièrement. Les rendez-vous créés, modifiés ou annulés produisent un e-mail ; les rappels sont programmés une semaine et un jour avant si la date le permet.</p>
+          <p>Le cron cPanel doit exécuter <code>php /home/UTILISATEUR_CPANEL/public_html/api/send-notifications.php</code> régulièrement. Les rendez-vous créés, modifiés ou annulés produisent un e-mail ; les rappels sont programmés une semaine et un jour avant si la date le permet. Le même cron traite les invitations à donner un avis et les refus.</p>
           <div className="review-buttons">
             {status.counts.failed > 0 && <button className="auth-submit" type="button" disabled={working} onClick={() => retryFailed()}>{working ? "Remise en attente…" : "Réessayer tous les e-mails en erreur"}</button>}
           </div>
@@ -1041,6 +1051,9 @@ function NotificationSettings({ csrfToken }) {
 
 function ClientAccount() {
   const navigate = useNavigate();
+  const { pathname, search, hash } = useLocation();
+  const reviewId = clientReviewLink.exec(pathname + search + hash)?.[1];
+  const loginPath = reviewId ? `/compte?retour=${encodeURIComponent(pathname + search)}` : "/compte";
   const [profile, setProfile] = useState(null);
   const [phone, setPhone] = useState("");
   const [marketingConsent, setMarketingConsent] = useState(false);
@@ -1055,6 +1068,7 @@ function ClientAccount() {
   const [savingMarketing, setSavingMarketing] = useState(false);
 
   useEffect(() => {
+    if (profile) return;
     let active = true;
     async function load() {
       try {
@@ -1062,13 +1076,13 @@ function ClientAccount() {
         const session = await sessionResponse.json();
         if (!sessionResponse.ok) throw new Error(session.error || "Session indisponible.");
         if (!session.authenticated || session.account?.role !== "client") {
-          navigate("/compte", { replace: true });
+          if (active) navigate(loginPath, { replace: true });
           return;
         }
         const response = await fetch(apiUrl("client-profile.php"), { credentials: "same-origin" });
         const result = await response.json();
         if (response.status === 401) {
-          navigate("/compte", { replace: true });
+          if (active) navigate(loginPath, { replace: true });
           return;
         }
         if (!response.ok) throw new Error(result.error || "Impossible de charger votre compte.");
@@ -1086,7 +1100,7 @@ function ClientAccount() {
     }
     load();
     return () => { active = false; };
-  }, [navigate]);
+  }, [navigate, loginPath, profile]);
 
   async function submitPhone(event) {
     event.preventDefault();
@@ -1188,7 +1202,8 @@ function ClientAccount() {
         {profile && (
           <>
             <Waitlist csrfToken={csrfToken} />
-            <Appointments csrfToken={csrfToken} />
+            <Appointments csrfToken={csrfToken} reviewId={reviewId}
+              onReview={(id) => navigate(id ? `/espace-client?avis=${id}` : "/espace-client", { replace: true })} />
             <ClientFavorites csrfToken={csrfToken} />
             <section className="client-card" aria-labelledby="client-profile-title">
               <h2 id="client-profile-title">Mes informations</h2>
