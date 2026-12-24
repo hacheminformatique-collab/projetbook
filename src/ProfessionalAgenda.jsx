@@ -3,7 +3,13 @@ import { createPortal } from "react-dom";
 import { algerianDate, apiRequest, appointmentDate, priceLabel } from "./api-client.js";
 import { currentTimePosition } from "./lib/agenda-time.js";
 import { validAppointmentPrice, validAppointmentServiceDetails, validAppointmentVersion } from "./lib/appointment-services.js";
-import { ClientProfile } from "./ProfessionalClients.jsx";
+import { ClientFields, ClientProfile, emptyClient } from "./ProfessionalClients.jsx";
+
+function StaffOptions({ members }) {
+  return members.map((item) => <option key={item.id} value={item.id} disabled={item.is_absent || item.is_qualified === false}>
+    {item.name}{item.is_qualified === false ? " — Prestations non proposées" : item.is_absent ? " — Absent" : ""}
+  </option>);
+}
 
 const minutes = (value) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 const timeLabel = (value) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
@@ -132,7 +138,10 @@ function AppointmentDetail({ appointment, agenda, csrfToken, onClose, onChanged,
         if (controller.signal.aborted) return;
         setSlots(response.slots);
         setStaffOptions(response.staff || []);
-        if (staffId && !response.staff?.some((member) => String(member.id) === staffId && !member.is_absent)) setStaffId("");
+        if (staffId && !response.staff?.some((member) => String(member.id) === staffId && !member.is_absent && member.is_qualified !== false)) {
+          setStaffId("");
+          setSuggestedTime("");
+        }
         if (response.slots.includes(suggestedTime)) setTime(suggestedTime);
       })
       .catch((error) => { if (!controller.signal.aborted) setSlotError(error.message); })
@@ -274,8 +283,9 @@ function AppointmentDetail({ appointment, agenda, csrfToken, onClose, onChanged,
         {service && <p><strong>Total : {service.duration_minutes} min · {priceLabel(service.price_dzd)}</strong></p>}
         {activeStaff.length > 0 && <label>Collaborateur<select value={staffId} required onChange={(event) => { setSuggestedTime(""); setStaffId(event.target.value); }}>
           <option value="">Choisir un collaborateur</option>
-          {(staffOptions.length ? staffOptions : activeStaff).map((item) => <option key={item.id} value={item.id} disabled={item.is_absent}>{item.name}{item.is_absent ? " — Absent" : ""}</option>)}
+          <StaffOptions members={staffOptions.length ? staffOptions : activeStaff} />
         </select></label>}
+        {service && staffOptions.length > 0 && staffOptions.every((item) => item.is_qualified === false) && <p role="status">Aucun collaborateur ne réalise toutes ces prestations.</p>}
         <label>Date<input type="date" min={algerianDate()} max={algerianDate(60)} required value={date} onChange={(event) => { setSuggestedTime(""); setDate(event.target.value); }} /></label>
         {loadingSlots && <p role="status">Recherche des créneaux…</p>}
         {slotError && <p className="form-message form-error" role="alert">{slotError}</p>}
@@ -293,7 +303,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
   const [clients, setClients] = useState(null);
   const [client, setClient] = useState(initial?.client ?? null);
   const [newClient, setNewClient] = useState(!!initial?.newClient);
-  const [clientForm, setClientForm] = useState({ firstName: "", lastName: "", email: "", phone: "", dateOfBirth: "" });
+  const [clientForm, setClientForm] = useState(emptyClient);
   const [serviceIds, setServiceIds] = useState([]);
   const [staffId, setStaffId] = useState(initial?.staffId && agenda.staff.some((item) => String(item.id) === String(initial.staffId)) ? String(initial.staffId) : "");
   const [staffOptions, setStaffOptions] = useState([]);
@@ -357,7 +367,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
         if (controller.signal.aborted) return;
         setSlots(result.slots);
         setStaffOptions(result.staff || []);
-        if (staffId && !result.staff?.some((member) => String(member.id) === staffId && !member.is_absent)) setStaffId("");
+        if (staffId && !result.staff?.some((member) => String(member.id) === staffId && !member.is_absent && member.is_qualified !== false)) setStaffId("");
         setTime((current) => result.slots.includes(current) ? current : "");
       })
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); })
@@ -395,13 +405,13 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
       </header>
       {error && <p className="form-message form-error" role="alert">{error}</p>}
       {!client && !newClient && <>
-        <label className="agenda-client-search">Rechercher un client par nom ou téléphone
+        <label className="agenda-client-search">Rechercher un client par nom, téléphone ou e-mail
           <input value={query} autoComplete="off" onChange={(event) => { setQuery(event.target.value); setError(""); }}
-            placeholder="Nom, prénom ou téléphone" maxLength={100} />
+            placeholder="Nom, téléphone ou e-mail" maxLength={100} />
         </label>
         {clients?.error && <p className="form-message form-error" role="alert">{clients.error}</p>}
         {!clients && queryKey.length >= 2 && <p role="status">Recherche du fichier client…</p>}
-        {clients && !clients.error && clients.length === 0 && <p>Aucun client déjà venu dans ce salon pour cette recherche.</p>}
+        {clients && !clients.error && clients.length === 0 && <p>Aucune fiche dans ce salon pour cette recherche.</p>}
         {clients && !clients.error && <div className="agenda-client-results">{clients.map((item) =>
           <button key={item.id} type="button" onClick={() => { setClient(item); setError(""); }}>
             <strong>{item.first_name} {item.last_name}</strong><span>{item.phone_number} · {item.email}</span>
@@ -412,13 +422,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
       {newClient && <section className="agenda-new-client">
         <h3>Inscription d’un nouveau client</h3>
         <p className="field-hint">La fiche sera créée à la confirmation du rendez-vous. Le client pourra définir son mot de passe via « Mot de passe oublié ».</p>
-        <div className="auth-grid">
-          <label>Prénom<input required maxLength={100} value={clientForm.firstName} onChange={(event) => setClientForm({ ...clientForm, firstName: event.target.value })} /></label>
-          <label>Nom<input required maxLength={100} value={clientForm.lastName} onChange={(event) => setClientForm({ ...clientForm, lastName: event.target.value })} /></label>
-          <label>Téléphone<input required type="tel" maxLength={32} value={clientForm.phone} onChange={(event) => setClientForm({ ...clientForm, phone: event.target.value })} /></label>
-          <label>E-mail<input required type="email" maxLength={254} value={clientForm.email} onChange={(event) => setClientForm({ ...clientForm, email: event.target.value })} /></label>
-          <label>Date de naissance<input required type="date" max={algerianDate()} value={clientForm.dateOfBirth} onChange={(event) => setClientForm({ ...clientForm, dateOfBirth: event.target.value })} /></label>
-        </div>
+        <ClientFields value={clientForm} onChange={setClientForm} />
         <button className="admin-nav-link" type="button" onClick={() => { setNewClient(false); setError(""); }}>Retour à la recherche</button>
       </section>}
       {client && <div className="agenda-client-selected">
@@ -438,11 +442,14 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
         {serviceIds.length > 0 && <p><strong>Total : {total.duration} min · {priceLabel(total.price)}</strong></p>}
         {activeStaff.length > 0 && <label>Collaborateur<select required value={staffId} onChange={(event) => { setStaffId(event.target.value); setError(""); }}>
           <option value="">Choisir un collaborateur</option>
-          {(staffOptions.length ? staffOptions : activeStaff).map((item) => <option key={item.id} value={item.id} disabled={item.is_absent}>{item.name}{item.is_absent ? " — Absent" : ""}</option>)}
+          <StaffOptions members={staffOptions.length ? staffOptions : activeStaff} />
         </select></label>}
         <label>Date<input type="date" min={algerianDate()} max={algerianDate(60)} required value={date} onChange={(event) => { setDate(event.target.value); setTime(""); setError(""); }} /></label>
         {loadingSlots && <p role="status">Recherche des créneaux…</p>}
-        {serviceIds.length > 0 && activeStaff.length > 0 && !staffId && <p className="field-hint">Choisissez un collaborateur pour afficher ses disponibilités.</p>}
+        {serviceIds.length > 0 && activeStaff.length > 0 && !staffId && <p className="field-hint">
+          {staffOptions.length > 0 && staffOptions.every((item) => item.is_qualified === false)
+            ? "Aucun collaborateur ne réalise toutes ces prestations." : "Choisissez un collaborateur pour afficher ses disponibilités."}
+        </p>}
         {!loadingSlots && serviceIds.length > 0 && slots.length === 0 && (activeStaff.length === 0 || staffId) && <p>Aucun créneau disponible pour cette sélection.</p>}
         <TimeSlotPicker
           slots={slots}
@@ -653,6 +660,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, createSlo
             ? (new Date(dragged.ends_at.replace(" ", "T") + "+01:00") - new Date(dragged.starts_at.replace(" ", "T") + "+01:00")) / 60000
             : 0;
           const absent = member.id && day.staffAbsences?.some((absence) => Number(absence.staff_id) === Number(member.id));
+          const qualified = !hours?.serviceIds || (dragged?.services?.length && dragged.services.every((service) => hours.serviceIds.includes(Number(service.id))));
           const open = !day.closed && !absent && day.hours && hours?.opens_at && (member.id ? Number(hours.is_active) : !hasActiveStaff);
           const opens = open ? Math.max(minutes(day.hours.opens_at), minutes(hours.opens_at)) : 0;
           const closes = open ? Math.min(minutes(day.hours.closes_at), minutes(hours.closes_at)) : 0;
@@ -664,7 +672,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, createSlo
               && new Date(`${day.date}T${timeLabel(targetTime)}:00+01:00`) > now;
             const busy = busyRanges.some(([from, to]) => targetTime < to && targetTime + 15 > from);
             const pause = pauseRanges.some(([from, to]) => targetTime < to && targetTime + 15 > from);
-            const movable = canDrop && dragged && moveDuration > 0 && targetTime + moveDuration <= closes
+            const movable = canDrop && dragged && qualified && moveDuration > 0 && targetTime + moveDuration <= closes
               && !moveBusyRanges.some(([from, to]) => targetTime < to && targetTime + moveDuration > from);
             return { row, targetTime, free: canDrop && !busy, movable, pause };
           });

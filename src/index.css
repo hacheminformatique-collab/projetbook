@@ -588,6 +588,16 @@ a.pro-public-link { color: var(--pro-accent); text-decoration: underline; }
 .client-directory-search input { flex: 1; min-width: 180px; min-height: 42px; padding: 8px 12px; border: 1px solid #cbd2d8; border-radius: 8px; background: #fff; }
 .client-directory-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .client-directory-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.client-tools-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.client-tools-actions .auth-submit { width: auto; margin: 0; }
+.client-tools .auth-form { max-width: 700px; }
+.client-pair, .client-linked { margin-top: 14px; padding: 12px; border-radius: 10px; background: var(--rose-wash); overflow-wrap: anywhere; }
+.client-pair h3, .client-linked h4 { margin: 0 0 10px; }
+.client-pair .client-profile-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+.client-pair article { background: #fff; }
+.client-pair button, .client-linked button { display: block; margin-top: 8px; min-height: 44px; white-space: normal; }
+.client-linked > div + div { margin-top: 12px; }
+.staff-skills { min-width: 0; overflow-wrap: anywhere; }
 .client-directory-list, .client-profile-panel { min-width: 0; }
 .client-directory-profile-bar { display: flex; justify-content: end; margin-bottom: 12px; }
 .client-directory-profile-bar h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

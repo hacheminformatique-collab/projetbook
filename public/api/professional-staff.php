@@ -33,6 +33,7 @@ function bookili_professional_staff_hours(mixed $value): ?array
 
 function bookili_professional_staff_rows(PDO $pdo, int $salonId): array
 {
+    $skills = bookili_staff_services($pdo, [$salonId]);
     $statement = $pdo->prepare(
         'SELECT m.id, m.name, m.is_active, h.weekday, h.opens_at, h.closes_at, h.pause_starts_at, h.pause_ends_at
          FROM staff_members m
@@ -47,6 +48,7 @@ function bookili_professional_staff_rows(PDO $pdo, int $salonId): array
         if (!isset($staff[$id])) {
             $staff[$id] = [
                 'id' => $id, 'name' => $row['name'], 'is_active' => $row['is_active'], 'hours' => [],
+                'serviceIds' => $skills[$id] ?? null,
             ];
         }
         if ($row['weekday'] !== null) {
@@ -67,11 +69,27 @@ try {
         $name = bookili_required_text($data, 'name', 120);
         $active = $data['isActive'] ?? null;
         $hours = bookili_professional_staff_hours($data['hours'] ?? null);
+        $serviceIds = $data['serviceIds'] ?? null;
+        if ($serviceIds !== null) {
+            if (!is_array($serviceIds) || !array_is_list($serviceIds) || !$serviceIds) {
+                bookili_json_response(422, ['error' => 'Choisissez au moins une prestation ou toutes les prestations.']);
+            }
+            $serviceIds = array_map('bookili_id', $serviceIds);
+        }
         if (!is_bool($active) || !in_array($action, ['save'], true)) {
             bookili_json_response(422, ['error' => 'Vérifiez les informations du collaborateur.']);
         }
         $pdo->beginTransaction();
         $salon = bookili_own_salon($pdo, (int) $account['id'], true);
+        if ($serviceIds !== null) {
+            $ids = implode(',', array_fill(0, count($serviceIds), '?'));
+            $statement = $pdo->prepare("SELECT COUNT(*) FROM services WHERE salon_id = ? AND id IN ($ids)");
+            $statement->execute([$salon['id'], ...$serviceIds]);
+            if ((int) $statement->fetchColumn() !== count($serviceIds)) {
+                $pdo->rollBack();
+                bookili_json_response(422, ['error' => 'Une prestation est inconnue dans cet établissement ou apparaît plusieurs fois.']);
+            }
+        }
         $now = bookili_now()->format('Y-m-d H:i:s');
         if (isset($data['staffId'])) {
             $staffId = bookili_id($data['staffId']);
@@ -133,15 +151,24 @@ try {
                 ]);
             }
         }
+        if (array_key_exists('serviceIds', $data)) {
+            $pdo->prepare('DELETE FROM staff_services WHERE staff_id = ?')->execute([$staffId]);
+            $insert = $pdo->prepare('INSERT INTO staff_services (staff_id, service_id) VALUES (?, ?)');
+            foreach ($serviceIds ?? [] as $serviceId) $insert->execute([$staffId, $serviceId]);
+        }
         $pdo->commit();
         bookili_json_response(200, [
             'staff' => bookili_professional_staff_rows($pdo, (int) $salon['id']),
-            'message' => 'Collaborateur et horaires enregistrés.',
+            'message' => 'Collaborateur, prestations et horaires enregistrés.',
         ]);
     }
 
     $salon = bookili_own_salon($pdo, (int) $account['id']);
-    bookili_json_response(200, ['staff' => bookili_professional_staff_rows($pdo, (int) $salon['id'])]);
+    $statement = $pdo->prepare('SELECT id, name, is_active FROM services WHERE salon_id = ? ORDER BY is_active DESC, name, id');
+    $statement->execute([$salon['id']]);
+    bookili_json_response(200, [
+        'staff' => bookili_professional_staff_rows($pdo, (int) $salon['id']), 'services' => $statement->fetchAll(),
+    ]);
 } catch (Throwable $error) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
     bookili_database_error($error);

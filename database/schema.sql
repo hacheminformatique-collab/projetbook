@@ -274,6 +274,26 @@ CREATE TABLE IF NOT EXISTS appointments (
   CONSTRAINT appointments_staff_fk FOREIGN KEY (staff_id) REFERENCES staff_members (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS salon_clients (
+  salon_id BIGINT UNSIGNED NOT NULL,
+  client_id BIGINT UNSIGNED NOT NULL,
+  added_manually BOOLEAN NOT NULL DEFAULT FALSE,
+  merged_into BIGINT UNSIGNED NULL,
+  PRIMARY KEY (salon_id, client_id),
+  KEY salon_clients_primary (salon_id, merged_into),
+  CONSTRAINT salon_clients_salon_fk FOREIGN KEY (salon_id) REFERENCES salons (id) ON DELETE CASCADE,
+  CONSTRAINT salon_clients_profile_fk FOREIGN KEY (client_id) REFERENCES client_profiles (account_id),
+  CONSTRAINT salon_clients_merge_fk FOREIGN KEY (salon_id, merged_into) REFERENCES salon_clients (salon_id, client_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS staff_services (
+  staff_id BIGINT UNSIGNED NOT NULL,
+  service_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (staff_id, service_id),
+  CONSTRAINT staff_services_member_fk FOREIGN KEY (staff_id) REFERENCES staff_members (id) ON DELETE CASCADE,
+  CONSTRAINT staff_services_service_fk FOREIGN KEY (service_id) REFERENCES services (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS appointment_private_notes (
   appointment_id BIGINT UNSIGNED NOT NULL,
   note TEXT NOT NULL,

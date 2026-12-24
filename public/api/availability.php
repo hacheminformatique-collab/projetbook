@@ -43,17 +43,18 @@ try {
     } else bookili_public_salon($pdo, $salonId);
     $service = bookili_selected_services($pdo, $salonId, $serviceIds);
     $schedule = bookili_schedules($pdo, [$salonId], $day, $day, $excludeId)[$salonId];
+    $choices = bookili_staff_choices($schedule, [$service]);
     $staff = [];
     foreach ($schedule['staff'] as $member) {
         $member['is_absent'] = bookili_staff_absent($schedule, $member['id'], $day->format('Y-m-d'));
+        $member['is_qualified'] = isset($choices[$member['id']]);
         $staff[] = $member;
     }
     $chosen = !$staff || $staffId || $anyStaff;
-    $duration = $service['duration_minutes'];
-    $slots = $chosen ? bookili_day_slots($schedule, $day, $duration, $staffId) : [];
+    $slots = $chosen ? bookili_day_slots($schedule, $day, $choices, $staffId) : [];
     $next = null;
-    if ($chosen && !$slots && $suggestNext) {
-        $next = bookili_next_slots($pdo, [$salonId => $duration], $day->modify('+1 day'), $staffId, $excludeId)[$salonId] ?? null;
+    if ($chosen && !$slots && $suggestNext && $choices && (!$staffId || isset($choices[$staffId]))) {
+        $next = bookili_next_slots($pdo, [$salonId => [$service]], $day->modify('+1 day'), $staffId, $excludeId)[$salonId] ?? null;
     }
     bookili_json_response(200, [
         'slots' => array_keys($slots), 'staff' => $staff, 'timezone' => 'Africa/Algiers',

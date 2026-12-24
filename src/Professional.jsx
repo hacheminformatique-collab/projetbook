@@ -212,14 +212,19 @@ function SettingsStatus({ active, activeText, inactiveText }) {
 function StaffSettings({ csrfToken, salonHours }) {
   const defaultHours = () => staffHoursForm(salonHours).map((hour) => ({ ...hour, pause_starts_at: "", pause_ends_at: "" }));
   const [staff, setStaff] = useState(null);
-  const [editing, setEditing] = useState(() => ({ name: "", isActive: true, hours: defaultHours() }));
+  const [services, setServices] = useState([]);
+  const [editing, setEditing] = useState(() => ({ name: "", isActive: true, hours: defaultHours(), serviceIds: null }));
   const editor = useSettingsEditor();
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
   useEffect(() => {
     const controller = new AbortController();
     apiRequest("professional-staff.php", { signal: controller.signal })
-      .then((result) => setStaff(result.staff))
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setStaff(result.staff);
+        setServices(result.services);
+      })
       .catch((cause) => { if (!controller.signal.aborted) setNotice({ kind: "error", text: cause.message }); });
     return () => controller.abort();
   }, []);
@@ -249,8 +254,8 @@ function StaffSettings({ csrfToken, salonHours }) {
   }
   function openEditor(event, member) {
     setEditing(member
-      ? { staffId: Number(member.id), name: member.name, isActive: Number(member.is_active) === 1, hours: staffHoursForm(member.hours) }
-      : { name: "", isActive: true, hours: defaultHours() });
+      ? { staffId: Number(member.id), name: member.name, isActive: Number(member.is_active) === 1, hours: staffHoursForm(member.hours), serviceIds: member.serviceIds }
+      : { name: "", isActive: true, hours: defaultHours(), serviceIds: null });
     setNotice(null);
     editor.start(event);
   }
@@ -266,7 +271,8 @@ function StaffSettings({ csrfToken, salonHours }) {
       <h3>Équipe</h3>
       {staff.length === 0 && <p>Aucun collaborateur. Ajoutez votre premier membre d’équipe.</p>}
       {staff.map((member) => <div className={`pro-settings-row${editor.open && editing.staffId === Number(member.id) ? " pro-settings-selected" : ""}`} key={member.id}>
-        <strong>{member.name}</strong>
+        <div><strong>{member.name}</strong><p className="field-hint">{member.serviceIds
+          ? `${member.serviceIds.length} prestation${member.serviceIds.length > 1 ? "s" : ""}` : "Toutes les prestations"}</p></div>
         <SettingsStatus active={Number(member.is_active) === 1} activeText="Actif" inactiveText="Inactif" />
         <button type="button" className="admin-nav-link" disabled={saving} aria-label={`Modifier ${member.name}`} onClick={(event) => openEditor(event, member)}>Modifier</button>
       </div>)}
@@ -280,6 +286,22 @@ function StaffSettings({ csrfToken, salonHours }) {
         <label>Nom affiché<input required maxLength={120} value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} /></label>
         <label className="checkbox-label"><input type="checkbox" checked={editing.isActive} onChange={(event) => setEditing({ ...editing, isActive: event.target.checked })} />Collaborateur actif et réservable</label>
         {editing.staffId && <p className="pro-settings-note">Une désactivation retire ses futurs créneaux de la réservation en ligne sans annuler les rendez-vous déjà pris.</p>}
+        <fieldset className="agenda-service-picker staff-skills">
+          <legend>Prestations réalisées</legend>
+          <label className="checkbox-label"><input type="checkbox" checked={editing.serviceIds === null} disabled={!services.length}
+            onChange={(event) => setEditing({ ...editing, serviceIds: event.target.checked ? null : [] })} />
+            Toutes les prestations, y compris les futures</label>
+          {editing.serviceIds && services.map((item) => <label key={item.id} className="checkbox-label">
+            <input type="checkbox" checked={editing.serviceIds.includes(Number(item.id))} onChange={(event) => {
+              const id = Number(item.id);
+              setEditing({ ...editing, serviceIds: event.target.checked ? [...editing.serviceIds, id] : editing.serviceIds.filter((value) => value !== id) });
+            }} />
+            {item.name}{Number(item.is_active) ? "" : " — Masquée"}
+          </label>)}
+          <p className="field-hint">{!services.length ? "Ajoutez d’abord une prestation dans Réglages → Prestations."
+            : editing.serviceIds === null ? "Décochez pour choisir les prestations de ce collaborateur."
+              : "Cochez au moins une prestation. Une prestation masquée reste indisponible à la réservation."}</p>
+        </fieldset>
         <div className="hours-list">
           <h4>Horaires et pauses</h4>
           <p className="field-hint">Les créneaux respectent les horaires du salon, ceux du collaborateur et ses pauses.</p>
@@ -294,7 +316,7 @@ function StaffSettings({ csrfToken, salonHours }) {
           ))}
         </div>
         <div className="review-buttons">
-          <button type="submit" className="auth-submit">{saving ? "Enregistrement…" : "Enregistrer"}</button>
+          <button type="submit" className="auth-submit" disabled={editing.serviceIds?.length === 0}>{saving ? "Enregistrement…" : "Enregistrer"}</button>
           <button type="button" className="admin-nav-link" onClick={editor.close}>Annuler</button>
         </div>
       </fieldset>

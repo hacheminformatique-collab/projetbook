@@ -22,10 +22,10 @@ maquettes mobiles dans ce lot.
 | 20–23 + PDF · Pilotage | Statistiques par période et équipe, panier moyen, taux de retour et ventes par catégorie. | Voir les critères du tableau de bord ci-dessous. |
 | 24–28 · Cartes et cures | Cartes émises et expirées, soldes et export. | Isoler l’historique des utilisations et ses exports ; ajouter cures émises, consommées et expirées. |
 | 29–32 · Stocks | Seuils, catégories, fournisseurs, commandes et réceptions, mouvements, comptages individuels et en masse. | Distinguer valorisation d’achat et de vente ; ajouter une vue consolidée des inventaires et de leurs écarts. |
-| 33–35 · Clients | Recherche, notes, historique, création depuis l’agenda, RDV depuis la fiche et accès direct sur mobile. | Création autonome, restauration et fusion contrôlée des doublons sans affecter les autres salons. |
+| 33–35 · Clients | Création avec ou sans RDV, recherche, notes, historique, fusion réversible des doublons par salon, RDV depuis la fiche et accès direct sur mobile. | Suppression locale et restauration de fiches. |
 | 36–40 · Avis | La modération existante porte sur le contenu du salon, pas les avis. | Dépôt, modération, motifs de refus, réponse et statistiques par prestation et collaborateur. |
 | 41–46 · Analyse clients | Dépenses et fréquence individuelles sur les visites avec vente. | Classements par période, distinction prestation/revente, nouveaux clients par origine et répartition géographique. |
-| 47–49 · Agenda | Catalogue, collaborateurs et horaires, visibilité des informations du RDV et bouton d’ajout. | Compétences, ordre, duplication, couleurs, aperçu et historique des changements de tarifs en masse. |
+| 47–49 · Agenda | Catalogue, collaborateurs, compétences par prestation, horaires, visibilité des informations du RDV et bouton d’ajout. | Ordre, duplication, couleurs, aperçu et historique des changements de tarifs en masse. |
 | 50–51 · Catalogue | Gestion des produits et des prestations. | Contenus de marque uniquement après accord des partenaires ; ne pas importer les médias des références. |
 | 52–56 · Paramètres caisse | Cartes en salon et modes de règlement prédéfinis. | Remises en DA ou %, fidélité, forfaits, cures et modes personnalisés. L’achat en ligne reste en attente. |
 | 57–60 · Établissement | Coordonnées, visibilité, message, descriptif, galerie modérée et couverture. | Lien CGV, recadrage et téléchargement ; localisation sur carte à cadrer. |
@@ -54,7 +54,7 @@ règles de calcul pour BOOKILI.
 
 1. Comparaison des références reçues : synthèse ci-dessus ; fidélité sur appareils réels à confirmer.
 2. Ergonomie : navigation, panier, recherche, progression, nouvelle réservation depuis l’historique, disponibilités, favoris et raccourcis de l’agenda intégrés. Restent les alertes métier (stock faible, impayés, notifications).
-3. Agenda et fichier clients : RDV depuis la fiche intégré. Restent notamment création de fiches sans RDV, compétences, personnalisation, doublons et avis.
+3. Agenda et fichier clients : création sans RDV, réservation depuis la fiche, fusion locale réversible et compétences intégrées. Restent notamment restauration, champs personnalisés, avis, couleurs, ordre et liste d’attente.
 4. Caisse : ventes mixtes liées aux RDV, échéances, remises, fidélité, forfaits et justificatifs adaptés à l’Algérie.
 5. Statistiques et réglages : indicateurs du PDF, occupation et paramètres de réservation.
 6. Administration : accès employés, notifications, consultation des paiements et factures côté professionnel, règles d’abonnement avant automatisation.
@@ -68,7 +68,7 @@ sociaux et la publicité nécessitent un cadrage distinct.
 
 | Lot | Exigences et critères de validation | Estimation |
 | --- | --- | ---: |
-| Navigation | Barre fixe **Agenda / Caisse / Statistiques / Réglages** utilisable au clavier et adaptée à la zone de sécurité de l’écran. Fichier clients accessible depuis Réglages. Caisse organisée en Encaissement, Transactions et Stocks ; conserver les parcours depuis un rendez-vous, les tickets en cours et le bandeau PC. | 1–2 j |
+| Navigation | Barre fixe **Agenda / Caisse / Statistiques / Réglages** utilisable au clavier et adaptée à la zone de sécurité de l’écran. Fichier clients accessible directement dans l’en-tête et depuis Réglages. Caisse organisée en Encaissement, Transactions et Stocks ; conserver les parcours depuis un rendez-vous, les tickets en cours et le bandeau PC. | 1–2 j |
 | Agenda | Conserver le planning quotidien sur mobile et les vues existantes sur PC. Ajouter un panneau latéral de sélection de plusieurs collaborateurs ou de toute l’équipe. Vérifier les pauses, absences, créneaux et changements de date en heure d’Algérie. | À réestimer |
 | Statistiques | Les raccourcis **Jour / Semaine / Mois / Année** sont des filtres de statistiques, pas des vues de rendez-vous. Ils couvrent la période en cours jusqu’à aujourd’hui, en heure d’Algérie (semaine à partir du lundi). Prévoir aussi une période personnalisée, les filtres d’équipe, le panier moyen, la ventilation prestations / produits / divers et un export dont le périmètre correspond à l’écran. Afficher en DA et distinguer chiffre d’affaires, encaissements et annulations. Ne pas assimiler un rendez-vous passé à une visite effective. Ne pas afficher HT, TVA ou TTC tant que leur calcul et leur définition ne sont pas validés. | 2–4 j |
 
@@ -165,6 +165,18 @@ Les suggestions de créneaux respectent le choix du collaborateur et la durée
 cumulée des prestations. Elles ne bloquent pas l’horaire avant confirmation.
 Les raccourcis du planning ouvrent un nouveau RDV, la création d’un client
 avec RDV ou la caisse, sans effacer un panier en cours.
+
+La migration `035_salon_clients_and_skills.sql` reprend les clients de chaque
+salon sans fusion automatique. Une fiche créée sans RDV est immédiatement
+disponible dans l’agenda. Après comparaison et confirmation, la fusion réunit
+les historiques et dépenses dans la fiche du salon sans modifier les comptes,
+les notes d’origine ni les autres salons. La séparation est disponible depuis
+la fiche principale. Le rapport de caisse continue à compter les comptes distincts.
+
+Les collaborateurs réalisent toutes les prestations par défaut. Si le salon
+définit des compétences, une réservation combinée exige une même personne
+pour toutes les prestations. Cette règle s’applique aux suggestions, aux
+créations et aux déplacements, sans annuler les rendez-vous existants.
 
 ## Paiements à garder en attente
 

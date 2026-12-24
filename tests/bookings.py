@@ -418,6 +418,46 @@ def main():
     expect(second.request("appointments.php", {**staff_booking, "time": "14:15"}), 409)
     agenda_a = expect(professional.request(f"appointments.php?date={booking_day}&staffId={staff_a['id']}"), 200)["appointments"]
     assert len(agenda_a) == 1 and agenda_a[0]["staff_name"] == "Collaboratrice A"
+    alternate = {**search_services[0], "duration": 45}
+    expect(professional.request("professional-services.php", alternate), 200)
+    alternate_id = int(alternate["id"])
+    other_id = int(expect(other_pro.request("professional-services.php"), 200)["services"][0]["id"])
+    save_a = {"action": "save", "staffId": int(staff_a["id"]), "name": staff_a["name"], "isActive": True}
+    save_b = {**save_a, "staffId": int(staff_b["id"]), "name": staff_b["name"]}
+    for invalid in ([], [service_id, service_id], [other_id], [False]):
+        expect(professional.request("professional-staff.php", {**save_a, "serviceIds": invalid}), 422)
+    expect(professional.request("professional-staff.php", {**save_a, "serviceIds": [alternate_id]}), 200)
+    assert expect(professional.request("professional-staff.php", save_a), 200)["staff"][0]["serviceIds"] == [alternate_id]
+    settings = expect(professional.request("professional-staff.php"), 200)
+    assert other_id not in [int(item["id"]) for item in settings["services"]]
+    assert settings["staff"][1]["serviceIds"] is None
+    agenda = expect(professional.request(f"professional-agenda.php?date={booking_day}"), 200)
+    assert agenda["staff"][0]["serviceIds"] == [alternate_id]
+    assert any(item["id"] == staff_appointment_a for item in agenda["appointments"])
+    qualified = expect(guest.request(team_url), 200)
+    assert [member["is_qualified"] for member in qualified["staff"]] == [False, True]
+    assert set(qualified["staffBySlot"].values()) == {int(staff_b["id"])}
+    assert not expect(guest.request(staff_a_url + "&suggestNext=1"), 200)["nextSlot"]
+    expect(first.request("appointments.php", {**staff_booking, "time": "15:30"}), 422)
+    expect(professional.request("appointments.php", {
+        **staff_booking, "action": "reschedule", "appointmentId": staff_appointment_a, "expectedVersion": 1, "time": "15:30",
+    }), 422)
+    multi_url = team_url.replace(f"serviceId={service_id}", f"serviceIds={service_id},{alternate_id}")
+    assert set(expect(guest.request(multi_url), 200)["staffBySlot"].values()) == {int(staff_b["id"])}
+    expect(professional.request("professional-staff.php", {**save_b, "serviceIds": [service_id]}), 200)
+    incompatible = expect(guest.request(multi_url), 200)
+    assert not incompatible["slots"] and incompatible["nextSlot"] is None
+    expect(professional.request("professional-staff.php", {**save_b, "serviceIds": [alternate_id]}), 200)
+    assert expect(guest.request(team_url), 200)["slots"] == []
+    assert expect(guest.request("salons.php?q=Coupe"), 200)["salons"][0]["nextSlot"] is None
+    preview = expect(guest.request(f"salons.php?q={SUFFIX}"), 200)["salons"][0]["nextSlot"]
+    assert int(preview["serviceId"]) == alternate_id and int(preview["price"]) == 800
+    assert preview["time"] in expect(guest.request(
+        f"availability.php?salonId={salon_id}&staffId={preview['staffId']}&serviceId={alternate_id}&date={preview['date']}"
+    ), 200)["slots"]
+    for payload in (save_a, save_b):
+        expect(professional.request("professional-staff.php", {**payload, "serviceIds": None}), 200)
+    expect(professional.request("professional-services.php", {**alternate, "isActive": False}), 200)
     expect(professional.request("professional-staff.php", {
         "action": "save", "staffId": int(staff_a["id"]), "name": "Collaboratrice A", "isActive": False,
     }), 200)

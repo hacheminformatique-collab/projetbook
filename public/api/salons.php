@@ -123,7 +123,7 @@ try {
     $hasMore = count($salons) > 20;
     if ($hasMore) array_pop($salons);
     if ($salons) {
-        // With the same team and hours, the shortest matching service fits every possible start.
+        // Keep all matching services: the shortest one may not be offered by the first available member.
         $ids = implode(',', array_map('intval', array_column($salons, 'id')));
         $statement = $pdo->prepare(
             "SELECT s.id, v.id AS serviceId, v.name AS serviceName, v.duration_minutes, v.price_dzd
@@ -131,17 +131,16 @@ try {
         );
         $statement->execute($params);
         $services = [];
-        $durations = [];
         foreach ($statement as $row) {
-            $id = $row['id'];
-            if (isset($services[$id])) continue;
-            $durations[$id] = (int) $row['duration_minutes'];
-            $services[$id] = ['serviceId' => $row['serviceId'], 'serviceName' => $row['serviceName'], 'price' => $row['price_dzd']];
+            $services[$row['id']][] = [
+                'serviceIds' => [(int) $row['serviceId']], 'duration_minutes' => (int) $row['duration_minutes'],
+                'preview' => ['serviceId' => $row['serviceId'], 'serviceName' => $row['serviceName'], 'price' => $row['price_dzd']],
+            ];
         }
-        $next = bookili_next_slots($pdo, $durations, bookili_now()->setTime(0, 0));
+        $next = bookili_next_slots($pdo, $services, bookili_now()->setTime(0, 0));
         foreach ($salons as &$salon) {
             $id = $salon['id'];
-            $salon['nextSlot'] = isset($next[$id]) ? $next[$id] + $services[$id] : null;
+            $salon['nextSlot'] = $next[$id] ?? null;
         }
         unset($salon);
     }

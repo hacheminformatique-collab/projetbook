@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { apiRequest, appointmentDate, priceLabel } from "./api-client.js";
+import { algerianDate, apiRequest, appointmentDate, priceLabel } from "./api-client.js";
 
 const paymentNames = {
   cash: "Espèces", card: "Carte", transfer: "Virement", other: "Autre", gift_card: "Carte cadeau",
@@ -10,6 +10,97 @@ function Feedback({ notice }) {
   return <p className={`form-message form-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>;
 }
 
+export const emptyClient = { firstName: "", lastName: "", email: "", phone: "", dateOfBirth: "" };
+
+export function ClientFields({ value, onChange }) {
+  function field(name) {
+    return { name, value: value[name], onChange: (event) => onChange({ ...value, [name]: event.target.value }) };
+  }
+  return <div className="auth-grid">
+    <label>Prénom<input required maxLength={100} {...field("firstName")} /></label>
+    <label>Nom<input required maxLength={100} {...field("lastName")} /></label>
+    <label>Téléphone<input required type="tel" maxLength={32} {...field("phone")} /></label>
+    <label>E-mail<input required type="email" maxLength={254} {...field("email")} /></label>
+    <label>Date de naissance<input required type="date" max={algerianDate()} {...field("dateOfBirth")} /></label>
+  </div>;
+}
+
+function ClientTools({ mode, csrfToken, onClose, onSaved }) {
+  const [client, setClient] = useState(emptyClient);
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const heading = useRef(null);
+  useEffect(() => {
+    heading.current?.focus();
+    if (mode !== "duplicates") return;
+    const controller = new AbortController();
+    setResult(null);
+    setError("");
+    apiRequest(`professional-clients.php?view=duplicates&page=${page}`, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setResult(data); })
+      .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); });
+    return () => controller.abort();
+  }, [mode, page]);
+
+  async function save(body) {
+    setSaving(true);
+    setError("");
+    try {
+      const response = await apiRequest("professional-clients.php", { csrfToken, body });
+      onSaved(response.clientId ?? body.clientId, response.message);
+    } catch (cause) { setError(cause.message); }
+    finally { setSaving(false); }
+  }
+  function merge(primary, source) {
+    if (!window.confirm(`Fusionner la fiche ${source.email} avec ${primary.email} ? Les nouveaux rendez-vous utiliseront ${primary.email}. Vous pourrez séparer les fiches depuis la fiche principale.`)) return;
+    save({ action: "merge", clientId: primary.id, sourceId: source.id });
+  }
+  return <section className="client-card client-tools">
+    <button type="button" className="admin-nav-link" disabled={saving} onClick={() => {
+      if (!Object.values(client).some(Boolean) || window.confirm("Quitter sans créer cette fiche ? Les informations saisies seront perdues.")) onClose();
+    }}>← Retour au fichier clients</button>
+    <h2 ref={heading} tabIndex={-1}>{mode === "create" ? "Nouveau client" : "Doublons possibles"}</h2>
+    {error && <Feedback notice={{ kind: "error", text: error }} />}
+    {mode === "create" ? <form className="auth-form" onSubmit={(event) => {
+      event.preventDefault();
+      save({ action: "create", newClient: client });
+    }}>
+      <p>Avec l’accord du client, créez sa fiche et son compte BOOKILI sans rendez-vous ni inscription marketing. Il pourra définir son mot de passe via « Mot de passe oublié ».</p>
+      <fieldset className="form-fieldset" disabled={saving}>
+        <ClientFields value={client} onChange={setClient} />
+        <button className="auth-submit" type="submit">{saving ? "Création…" : "Créer la fiche"}</button>
+      </fieldset>
+    </form> : <>
+      <p>Un numéro peut être partagé. Vérifiez qu’il s’agit de la même personne avant de choisir la fiche principale. Seul votre salon verra les historiques réunis. Les comptes et les rendez-vous restent distincts.</p>
+      {!result && !error && <p role="status">Recherche de doublons…</p>}
+      {result?.pairs.length === 0 && <p role="status">Aucun doublon détecté.</p>}
+      {result?.pairs.map(({ first, second, reason }) => <article className="client-pair" key={`${first.id}-${second.id}`}>
+        <h3>{reason}</h3>
+        <div className="client-profile-grid">
+          {[first, second].map((item) => {
+            const other = item === first ? second : first;
+            return <article key={item.id}>
+              <strong>{item.first_name} {item.last_name}</strong>
+              <span>{item.phone_number}</span><span>{item.email}</span>
+              <span>Naissance : {item.date_of_birth.split("-").reverse().join("/")}</span>
+              {Number(item.has_links) > 0 && <small>Fiche principale d’une fusion existante</small>}
+              <button className="admin-nav-link" type="button" disabled={saving || Number(other.has_links) > 0}
+                onClick={() => merge(item, other)}>Conserver cette fiche et fusionner</button>
+            </article>;
+          })}
+        </div>
+        {Number(first.has_links) > 0 && Number(second.has_links) > 0 && <p>Séparez d’abord les fiches rattachées à l’un de ces clients.</p>}
+      </article>)}
+      <nav className="pagination" aria-label="Pages des doublons">
+        {page > 1 && <button className="admin-nav-link" type="button" disabled={saving} onClick={() => setPage(page - 1)}>Précédent</button>}
+        {result?.hasMore && <button className="admin-nav-link" type="button" disabled={saving} onClick={() => setPage(page + 1)}>Suivant</button>}
+      </nav>
+    </>}
+  </section>;
+}
+
 export default function ProfessionalClients({ csrfToken, onBook }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -17,6 +108,10 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(null);
+  const [mode, setMode] = useState("list");
+  const [revision, setRevision] = useState(0);
+  const [message, setMessage] = useState("");
+  const searchInput = useRef(null);
   const profileHeading = useRef(null);
   const opener = useRef(null);
   const restoreFocus = useRef(false);
@@ -30,19 +125,29 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
       .then((data) => { if (!controller.signal.aborted) setResult(data); })
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); });
     return () => controller.abort();
-  }, [page, query]);
+  }, [page, query, revision]);
 
   useEffect(() => {
+    if (mode !== "list") return;
     if (selectedId !== null) profileHeading.current?.focus();
     else if (restoreFocus.current) {
       restoreFocus.current = false;
-      opener.current?.focus();
+      if (opener.current?.isConnected) opener.current.focus();
+      else searchInput.current?.focus();
     }
-  }, [selectedId]);
+  }, [mode, selectedId, revision]);
 
   function closeProfile() {
     restoreFocus.current = true;
+    setMessage("");
     setSelectedId(null);
+  }
+
+  function saved(id, text) {
+    setMode("list");
+    setRevision((value) => value + 1);
+    setSelectedId(id);
+    setMessage(text);
   }
 
   function submitSearch(event) {
@@ -52,6 +157,10 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
     setSelectedId(null);
   }
 
+  if (mode !== "list") return <ClientTools mode={mode} csrfToken={csrfToken} onSaved={saved} onClose={() => {
+    restoreFocus.current = true;
+    setMode("list");
+  }} />;
   return <section className={`client-card client-directory${selectedId !== null ? " client-directory-open" : ""}`}>
     <div className="client-directory-list">
     <header className="client-directory-header">
@@ -61,9 +170,13 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
       </div>
       {result && <strong>{result.total} client(s)</strong>}
     </header>
+    {selectedId === null && <div className="client-tools-actions">
+      <button className="auth-submit" type="button" onClick={() => setMode("create")}>+ Nouveau client</button>
+      <button className="admin-nav-link" type="button" onClick={() => setMode("duplicates")}>Doublons possibles</button>
+    </div>}
     <form className="client-directory-search" onSubmit={submitSearch}>
       <label htmlFor="client-directory-query">Rechercher un client</label>
-      <input id="client-directory-query" value={search} maxLength={120} placeholder="Nom, téléphone ou e-mail" onChange={(event) => setSearch(event.target.value)} />
+      <input ref={searchInput} id="client-directory-query" value={search} maxLength={120} placeholder="Nom, téléphone ou e-mail" onChange={(event) => setSearch(event.target.value)} />
       <button className="admin-nav-link" type="submit">Rechercher</button>
       {query && <button className="admin-nav-link" type="button" onClick={() => {
         setSearch("");
@@ -72,7 +185,7 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
         setSelectedId(null);
       }}>Effacer</button>}
     </form>
-    <p className="field-hint">La liste comprend les clients ayant au moins un rendez-vous confirmé. Les fiches et notes ne sont visibles que par votre établissement.</p>
+    <p className="field-hint">Fiches créées dans ce salon ou liées à un rendez-vous confirmé. Les notes restent privées.</p>
     {error && <Feedback notice={{ kind: "error", text: error }} />}
     {!result && !error && <p role="status">Chargement des clients…</p>}
     {result?.clients.length === 0 && <p>Aucun client ne correspond à cette recherche.</p>}
@@ -81,7 +194,8 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
         <div>
           <strong>{client.first_name} {client.last_name}</strong>
           <span>{client.phone_number} · {client.email}</span>
-          <small>{client.appointment_count} rendez-vous · Dernier rendez-vous confirmé passé : {client.latest_visit ? appointmentDate(client.latest_visit) : "Aucun"}</small>
+          <small>{client.appointment_count ? `${client.appointment_count} rendez-vous · Dernier RDV passé : ${client.latest_visit ? appointmentDate(client.latest_visit) : "Aucun"}` : "Aucun rendez-vous confirmé"}</small>
+          {Number(client.has_links) > 0 && <small>Fiches fusionnées</small>}
         </div>
         <div className="client-directory-actions">
           <a className="admin-nav-link" href={`tel:${client.phone_number}`}>Appeler</a>
@@ -89,6 +203,7 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
             if (selectedId === client.id) closeProfile();
             else {
               opener.current = event.currentTarget;
+              setMessage("");
               setSelectedId(client.id);
             }
           }}>{selectedId === client.id ? "Fermer la fiche" : "Ouvrir la fiche"}</button>
@@ -105,12 +220,13 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
         <h3 tabIndex={-1} ref={profileHeading}>Fiche client</h3>
         <button className="admin-nav-link" type="button" onClick={closeProfile}>Retour à la liste</button>
       </div>
-      <ClientProfile key={selectedId} clientId={selectedId} csrfToken={csrfToken} onBook={onBook} />
+      {message && <Feedback notice={{ kind: "success", text: message }} />}
+      <ClientProfile key={`${selectedId}:${revision}`} clientId={selectedId} csrfToken={csrfToken} onBook={onBook} onSeparated={saved} />
     </section>}
   </section>;
 }
 
-export function ClientProfile({ clientId, csrfToken, onBook }) {
+export function ClientProfile({ clientId, csrfToken, onBook, onSeparated }) {
   const [historyPage, setHistoryPage] = useState(1);
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
@@ -135,6 +251,7 @@ export function ClientProfile({ clientId, csrfToken, onBook }) {
       csrfToken={csrfToken}
       detail={detail}
       onBook={onBook}
+      onSeparated={onSeparated}
       historyPage={historyPage}
       historyLoading={!loaded && !error}
       historyError={error}
@@ -144,17 +261,31 @@ export function ClientProfile({ clientId, csrfToken, onBook }) {
   </>;
 }
 
-function ClientDetail({ csrfToken, detail, onBook, historyPage, historyLoading, historyError, onHistoryPage, onRetry }) {
-  const { client, appointments, hasMoreHistory } = detail;
+function ClientDetail({ csrfToken, detail, onBook, onSeparated, historyPage, historyLoading, historyError, onHistoryPage, onRetry }) {
+  const { client, appointments, hasMoreHistory, linkedClients = [] } = detail;
   const [draft, setDraft] = useState(null);
   const [savedNote, setSavedNote] = useState(null);
   const [active, setActive] = useState("history");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [mergeError, setMergeError] = useState("");
   const useSaved = savedNote && (!client.private_note_updated_at || savedNote.updatedAt >= client.private_note_updated_at);
   const note = draft ?? (useSaved ? savedNote.text : client.private_note);
   const updatedAt = useSaved ? savedNote.updatedAt : client.private_note_updated_at;
   const noteBytes = new TextEncoder().encode(note).length;
+
+  async function separate(source) {
+    if (!window.confirm(`Séparer ${source.email} de la fiche ${client.email} ? Chaque fiche retrouvera son propre historique.`)) return;
+    setSaving(true);
+    setMergeError("");
+    try {
+      const result = await apiRequest("professional-clients.php", {
+        csrfToken, body: { action: "unmerge", clientId: client.id, sourceId: source.id },
+      });
+      onSeparated(client.id, result.message);
+    } catch (cause) { setMergeError(cause.message); }
+    finally { setSaving(false); }
+  }
 
   async function saveNote(event) {
     event.preventDefault();
@@ -190,6 +321,16 @@ function ClientDetail({ csrfToken, detail, onBook, historyPage, historyLoading, 
       </div>
     </header>
     <p className="client-profile-contact">{client.phone_number} · {client.email}</p>
+    {linkedClients.length > 0 && <section className="client-linked">
+      <h4>Fiches rattachées dans ce salon</h4>
+      {mergeError && <Feedback notice={{ kind: "error", text: mergeError }} />}
+      {linkedClients.map((source) => <div key={source.id}>
+        <strong>{source.first_name} {source.last_name}</strong> · {source.phone_number} · {source.email}
+        {source.private_note && <p className="client-appointment-note">Note privée : {source.private_note}</p>}
+        {onSeparated && <button className="admin-nav-link" type="button" disabled={saving || draft !== null} onClick={() => separate(source)}>Séparer cette fiche</button>}
+      </div>)}
+      {onSeparated && draft !== null && <p>Enregistrez la note avant de séparer les fiches.</p>}
+    </section>}
     <div className="client-profile-grid client-profile-summary">
       <article><span>Prochain rendez-vous</span><strong>{client.next_appointment ? appointmentDate(client.next_appointment) : "Aucun"}</strong></article>
       <article><span>Dernière visite avec vente</span><strong>{client.last_paid_visit ? appointmentDate(client.last_paid_visit) : "Aucune"}</strong></article>
@@ -216,6 +357,7 @@ function ClientDetail({ csrfToken, detail, onBook, historyPage, historyLoading, 
             <span className={`client-status-${appointment.status}`}>{appointment.status === "cancelled" ? "Annulé" : appointment.status === "no_show" ? "Non présenté" : "Confirmé"}</span>
           </header>
           <p>{priceLabel(appointment.price_dzd)}</p>
+          {linkedClients.length > 0 && <p className="field-hint">Compte du rendez-vous : {linkedClients.find((item) => Number(item.id) === Number(appointment.client_id))?.email ?? client.email}</p>}
           {appointment.private_note && <p className="client-appointment-note"><strong>Note privée du rendez-vous :</strong> {appointment.private_note}</p>}
           {appointment.sale_total_dzd !== null && <p className="field-hint">{appointment.voided_at ? "Vente annulée" : `Vente liée : ${priceLabel(appointment.sale_total_dzd)}${appointment.payment_method ? ` · ${paymentNames[appointment.payment_method] || appointment.payment_method}` : ""}`}</p>}
         </article>)}

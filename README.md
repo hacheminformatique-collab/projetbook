@@ -135,8 +135,8 @@ BOOKILI_TEST_URL=http://localhost:8765 BOOKILI_TEST_SETUP_TOKEN=cle_de_test pyth
 ```
 
 Le test `tests/cash.py` vérifie la caisse et les cartes cadeaux. Le test
-`tests/bookings.py` inclut aussi l’agenda multi-collaborateurs et le consentement
-aux campagnes marketing. Ils nécessitent chacun une base jetable neuve avec
+`tests/bookings.py` inclut aussi l’agenda multi-collaborateurs, les compétences
+par prestation et le consentement aux campagnes marketing. Ils nécessitent chacun une base jetable neuve avec
 toutes les migrations à jour.
 Le test `tests/professional-agenda.py` vérifie les notes privées, les droits
 par salon, la recherche et la création de clients, le cumul de prestations,
@@ -168,9 +168,9 @@ Sur une base jetable distincte préparée par `tests/professional-agenda.py`,
 vérifie l'envoi simulé des campagnes, la désinscription, les reprises et les
 traitements concurrents. Il nécessite PDO MySQL, PHP cURL et la configuration
 de test ; il modifie les consentements et campagnes de cette base.
-Le test `tests/professional-clients.py` couvre la recherche, la fiche et
-l’historique des rendez-vous, les notes privées permanentes et l’isolation
-des données entre salons. `tests/professional-agenda.py` vérifie également
+Le test `tests/professional-clients.py` couvre la création sans rendez-vous,
+la recherche, la fusion réversible des doublons, les historiques, les notes
+privées et l’isolation entre salons. `tests/professional-agenda.py` vérifie également
 les options d’affichage de l’agenda.
 `tests/professional-profile.py` vérifie la soumission et la modération des
 descriptifs d’établissement, la visibilité publique des contenus validés et
@@ -253,8 +253,16 @@ migrations à importer dans phpMyAdmin est :
 `database/migrations/031_stock_orders.sql`, puis
 `database/migrations/032_stock_batches.sql`, puis
 `database/migrations/033_appointment_no_show.sql`, puis
-`database/migrations/034_client_favorites.sql`. Les nouvelles installations
-utilisent directement `database/schema.sql`.
+`database/migrations/034_client_favorites.sql`, puis
+`database/migrations/035_salon_clients_and_skills.sql`. Les nouvelles
+installations utilisent directement `database/schema.sql`.
+
+Après sauvegarde, appliquer la 035 sur une base à jour jusqu’à la 034, avant
+de remplacer `dist/`. Suspendre les prises de rendez-vous pendant la mise à jour :
+la migration initialise le fichier de chaque salon à partir de ses rendez-vous.
+Elle ne regroupe aucune fiche et ne restreint aucun collaborateur par défaut.
+Si le contrôle ci-dessous signale des rattachements manquants, relancer la 035
+avant de rouvrir les réservations : elle conserve les fiches et fusions existantes.
 
 Après avoir téléversé `dist/`, exécuter le contrôle structurel avec le même
 PHP CLI 8.1+ que celui configuré pour le site :
@@ -461,8 +469,8 @@ sont triés par nom par défaut ; le tri par prix croissant utilise ce tarif
 sur l’ensemble des résultats, avant pagination. Les nouveaux
 filtres conservent la catégorie sélectionnée et repartent à la première page.
 Chaque carte propose le premier créneau disponible pour une prestation qui
-correspond aux filtres. À horaires identiques, la prestation la plus courte
-permet de trouver le premier départ possible ; son nom et son tarif sont
+correspond aux filtres. Le calcul retient, pour chaque collaborateur, la
+prestation compatible la plus courte. Le nom et le tarif de la prestation proposée sont
 affichés séparément du prix « À partir de ». Le lien prépare la réservation
 et revérifie le créneau, sans la confirmer.
 Un client connecté peut ajouter ou retirer un établissement depuis l’annuaire
@@ -504,7 +512,10 @@ pendant la lecture, la décision est refusée et la file est actualisée.
 Sur la fiche d'un salon, le client peut choisir jusqu’à six prestations ; leur
 durée et leur tarif sont cumulés pour déterminer les créneaux disponibles,
 proposés sous forme de boutons radio accessibles et faciles à toucher.
-**Premier collaborateur disponible** réunit par défaut les horaires de l’équipe.
+**Premier collaborateur disponible** réunit les horaires des collaborateurs
+qui réalisent **toutes** les prestations sélectionnées. Si personne ne peut
+les réaliser ensemble, le client est invité à modifier sa sélection ou à
+réserver séparément, plutôt qu’à changer de date.
 À horaire égal, le premier collaborateur disponible dans l’ordre alphabétique est
 proposé. Son nom apparaît avant confirmation et le choix est revérifié après
 connexion. Le client peut aussi choisir une personne précise. Si la journée
@@ -554,8 +565,8 @@ déplacement, à confirmer depuis la fiche ; sur mobile, la fiche permet de
 choisir le nouvel horaire parmi des boutons tactiles accessibles. La création
 et la modification de rendez-vous depuis l'agenda professionnel utilisent le
 même sélecteur d'horaires.
-Pendant le glisser-déposer, la grille vérifie la durée du rendez-vous, les
-horaires et les autres réservations. Un déplacement peut chevaucher son ancien
+Pendant le glisser-déposer, la grille vérifie les compétences du collaborateur,
+la durée, les horaires et les autres réservations. Un déplacement peut chevaucher son ancien
 créneau, mais pas un autre rendez-vous. Les rendez-vous déjà enregistrés en
 caisse ne sont pas déplaçables. La validation serveur reste obligatoire et
 revérifie les durées, tarifs et disponibilités actuels avant enregistrement.
@@ -571,8 +582,13 @@ sont dans la barre sur ordinateur et au-dessus de la navigation sur téléphone 
 **+ Rendez-vous**, **Nouveau client + RDV** (fiche créée à la confirmation)
 et **Encaisser** (nouveau ticket ou reprise du panier). Un salon non publié
 peut toujours créer ses propres rendez-vous depuis son agenda.
-L’onglet **Clients** permet de rechercher par nom, téléphone ou e-mail, puis
-d’ouvrir la fiche d’un client ayant un rendez-vous confirmé dans le salon.
+L’onglet **Clients** permet de rechercher par nom, téléphone ou e-mail les
+fiches créées manuellement et les clients avec un rendez-vous confirmé.
+**+ Nouveau client** crée, avec l’accord du client, une fiche et un compte
+BOOKILI sans rendez-vous ni consentement marketing. Le client peut définir son
+mot de passe via **Mot de passe oublié**. Une adresse déjà utilisée ne permet
+pas de rattacher un compte d’un autre salon : rechercher d’abord la fiche
+locale ou inviter le client à effectuer une réservation depuis son compte.
 **Prendre rendez-vous** ouvre l’agenda avec ce client déjà sélectionné.
 La fiche affiche ses coordonnées, ses statistiques de rendez-vous, les ventes
 liées aux rendez-vous et l’historique paginé, avec les notes privées déjà
@@ -583,9 +599,19 @@ clients. Sur écran étroit, les boutons **Historique**, **Note privée** et **I
 permettent de changer de rubrique. Dans l’agenda, cliquez sur le nom du client
 pour ouvrir la fiche, puis sur **Retour au rendez-vous** pour revenir sans
 quitter l’agenda.
-La suppression et la fusion de comptes doublons ne sont
-pas encore proposées afin d’éviter des changements irréversibles sur les
-comptes ou les rendez-vous d’autres salons.
+
+**Clients → Doublons possibles** compare les fiches actives du salon qui
+partagent un numéro (formats algériens `0`, `+213` ou `00213`) ou les mêmes
+nom, prénom et date de naissance. Un téléphone familial n’est pas une preuve :
+aucune fusion n’est automatique. Après vérification, conserver la fiche à
+utiliser pour les nouveaux rendez-vous pris par le professionnel. Une fiche
+déjà principale ne peut pas être rattachée à une autre sans séparation préalable.
+La recherche retrouve la fiche principale via les coordonnées des fiches
+rattachées. Les historiques et les dépenses sont réunis dans cette vue ;
+chaque note permanente reste associée à sa fiche. **Séparer cette fiche**
+annule le rattachement. Les comptes, les destinataires des notifications,
+les rendez-vous et les données des autres salons ne sont jamais transférés.
+Le taux de retour du rapport de caisse reste calculé par compte distinct.
 
 **Périmètre de cette version :**
 - Un agenda par établissement, avec plusieurs rendez-vous simultanés possibles
@@ -626,9 +652,12 @@ comptes ou les rendez-vous d’autres salons.
   entre affichage et confirmation oblige à recharger la fiche.
 - Dans **Réglages → Prestations**, le catalogue est regroupé par catégorie et
   indique la durée, le tarif et la visibilité en ligne. Dans **Collaborateurs**,
-  la liste indique qui est actif et la fiche permet de régler les horaires et
-  les pauses. Sur ordinateur, la fiche s’ouvre à côté de la liste ; sur
-  mobile, elle s’affiche seule.
+  la fiche permet de régler les horaires, les pauses et les prestations réalisées.
+  Par défaut, toutes les prestations actuelles et futures sont autorisées.
+  Décocher cette option pour sélectionner une ou plusieurs prestations précises.
+  Les prestations masquées restent indisponibles à la réservation. Une modification
+  des compétences n’annule pas les rendez-vous déjà pris. Sur ordinateur, la
+  fiche s’ouvre à côté de la liste ; sur mobile, elle s’affiche seule.
 - Modifier des horaires ou masquer un salon ne supprime pas ses rendez-vous
   déjà confirmés. Les pauses nouvellement définies ne les annulent pas non plus ;
   les conflits existants restent visibles et doivent être gérés par le salon.
@@ -769,7 +798,7 @@ manuelle des forfaits et règlements, l’export comptable interne et les
 campagnes marketing avec consentement révocable.
 Le schéma MySQL crée les tables `accounts`, `client_profiles`,
 `registration_rate_limits`, `professional_applications`,
-`professional_profiles`, `salons`, `services`, `platform_setup`,
+`professional_profiles`, `salons`, `salon_clients`, `services`, `staff_services`, `platform_setup`,
 `homepage_image`, `salon_hours`, `salon_closures`, `appointments`, `notification_outbox`,
 `products`, `stock_movements`, `cash_sales` et `cash_sale_lines`.
 Pour une
@@ -806,5 +835,6 @@ base ayant déjà reçu la première version du schéma MySQL, appliquez
 `database/migrations/031_stock_orders.sql` et
 `database/migrations/032_stock_batches.sql` et
 `database/migrations/033_appointment_no_show.sql` et
-`database/migrations/034_client_favorites.sql`, dans cet ordre,
+`database/migrations/034_client_favorites.sql` et
+`database/migrations/035_salon_clients_and_skills.sql`, dans cet ordre,
 uniquement si ces migrations ne sont pas déjà appliquées.

@@ -277,8 +277,11 @@ try {
         }));
         if (options?.method === "POST") {
           window.staffSaveBody = JSON.parse(options.body);
-          data = { staff: [{ id: 1, name: "Sonia", is_active: 1, hours }], message: "Horaires enregistrés." };
-        } else data = { staff: [{ id: 1, name: "Sonia", is_active: 1, hours }] };
+          data = { staff: [{ id: 1, name: "Sonia", is_active: 1, hours, serviceIds: window.staffSaveBody.serviceIds }], message: "Horaires enregistrés." };
+        } else data = {
+          staff: [{ id: 1, name: "Sonia", is_active: 1, hours, serviceIds: null }],
+          services: [{ id: 1, name: "Coupe", is_active: 1 }, { id: 2, name: "Soin", is_active: 0 }],
+        };
       } else if (url.pathname.endsWith("/api/professional-agenda.php")) {
         const date = url.searchParams.get("date");
         data = {
@@ -289,9 +292,9 @@ try {
           }, closed: false,
           staff: [
             { id: 1, name: "Sonia", is_active: 1, opens_at: "09:00:00", closes_at: "18:00:00", pause_starts_at: window.agendaPauses ? "14:00:00" : null, pause_ends_at: window.agendaPauses ? "14:30:00" : null },
-            { id: 2, name: "Lina", is_active: 1, opens_at: "09:00:00", closes_at: "18:00:00" },
+            { id: 2, name: "Lina", is_active: 1, opens_at: "09:00:00", closes_at: "18:00:00", serviceIds: [2] },
           ],
-          staffAbsences: [{ staff_id: 2 }],
+          staffAbsences: window.agendaPauses ? [] : [{ staff_id: 2 }],
           appointments: date === "2026-11-19" ? [{
             id: 3, version: 1, client_id: 7, staff_id: 1, service_id: 1,
             price_dzd: 1000, cash_sale_id: appointmentSaleId,
@@ -310,28 +313,41 @@ try {
           displaySettings: { showTime: true, showClient: true, showServices: true, showNote: true, showAddButton: !window.hideAgendaAdd },
         };
       } else if (url.pathname.endsWith("/api/professional-clients.php")) {
+        const original = { id: 7, first_name: "Test", last_name: "Client", email: "client@example.test",
+          phone_number: "0550123456", date_of_birth: "1990-01-01", appointment_count: 2, latest_visit: null };
         if (options?.method === "POST") {
           const body = JSON.parse(options.body);
-          if (body.clientId !== 7 || body.action !== "save_note") throw Error("Unexpected client mutation");
-          clientNote = body.note;
-          data = { message: "Note enregistrée.", updatedAt: "2026-11-19 10:30:45" };
+          if (body.action === "create") {
+            const client = body.newClient;
+            window.manualClient = { id: 12, first_name: client.firstName, last_name: client.lastName, email: client.email,
+              phone_number: client.phone, date_of_birth: client.dateOfBirth, appointment_count: 0, latest_visit: null };
+            data = { clientId: 12, message: "Fiche créée sans rendez-vous." };
+          } else if (["merge", "unmerge"].includes(body.action) && body.clientId === 7 && body.sourceId === 12) {
+            window.merged = body.action === "merge";
+            data = { message: window.merged ? "Fiches fusionnées." : "Fiches séparées." };
+          } else {
+            if (body.clientId !== 7 || body.action !== "save_note") throw Error("Unexpected client mutation");
+            clientNote = body.note;
+            data = { message: "Note enregistrée.", updatedAt: "2026-11-19 10:30:45" };
+          }
+        } else if (url.searchParams.get("view") === "duplicates") {
+          data = { pairs: [{ first: original, second: window.manualClient, reason: "Même téléphone" }], hasMore: false };
         } else if (!url.searchParams.has("clientId")) {
-          data = { total: 1, hasMore: false, clients: [{
-            id: 7, first_name: "Test", last_name: "Client", email: "client@example.test",
-            phone_number: "0550123456", appointment_count: 2, latest_visit: null,
-          }] };
+          const clients = window.manualClient && !window.merged ? [original, window.manualClient] : [original];
+          data = { total: clients.length, hasMore: false, clients };
+        } else if (url.searchParams.get("clientId") === "12") {
+          data = { client: { ...window.manualClient, private_note: "", confirmed_count: 0, cancelled_count: 0, total_spent_dzd: 0,
+            total_collected_dzd: 0, total_gift_card_dzd: 0, paid_visit_days: 0 }, appointments: [], historyPage: 1, hasMoreHistory: false };
         } else {
           if (url.searchParams.get("clientId") !== "7") throw Error("Unexpected client");
           const secondPage = url.searchParams.get("historyPage") === "2";
           data = {
             client: {
-              id: 7, first_name: "Test", last_name: "Client", email: "client@example.test",
-              phone_number: "0550123456", date_of_birth: "1990-01-01",
-              appointment_count: 2, confirmed_count: 2, cancelled_count: 0,
-              latest_visit: null, next_appointment: null, total_spent_dzd: 0,
+              ...original, confirmed_count: 2, cancelled_count: 0, next_appointment: null, total_spent_dzd: 0,
               total_collected_dzd: 0, total_gift_card_dzd: 0, paid_visit_days: 0, last_paid_visit: null, average_visit_interval_days: null,
               private_note: clientNote, private_note_updated_at: null,
             },
+            linkedClients: window.merged ? [window.manualClient] : [],
             appointments: [{
               id: secondPage ? 1 : 3, starts_at: secondPage ? "2026-10-10 09:00:00" : "2026-11-19 11:00:00",
               service_name: secondPage ? "Ancien soin" : "Coupe", status: "confirmed",
@@ -478,6 +494,9 @@ try {
             slots: full ? [] : ["10:30", "11:00", "11:30"], staffBySlot: full ? {} : { "10:30": 1, "11:00": 2, "11:30": 1 },
             nextSlot: full && url.searchParams.get("suggestNext") === "1" ? { date: "2026-11-21", time: "11:00", staffId: 1 } : null,
           };
+        }
+        if (window.noSkills) {
+          data = { slots: [], staff: [{ id: 1, name: "Sonia", is_qualified: false }, { id: 2, name: "Lina", is_qualified: false }] };
         }
       } else if (url.pathname.endsWith("/api/appointments.php")) {
         if (window.clientBookingTest && options?.method !== "POST") {
@@ -695,6 +714,8 @@ try {
   assert.equal(await dragOver(0, 15), false, "a move overlapping a salon pause must be rejected");
   assert.equal(await dragOver(0, 20), false, "a move overlapping the collaborator pause must be rejected");
   assert.equal(await dragOver(0, 22), true, "a move after both pauses remains possible");
+  assert.equal(await evaluate("document.querySelectorAll('.agenda-day-column')[1].querySelectorAll('.agenda-slot')[22].classList.contains('agenda-slot-free')"), true);
+  assert.equal(await dragOver(1, 22), false, "a free collaborator who cannot perform the service cannot receive the appointment");
   await evaluate("document.querySelector('.agenda-booking').dispatchEvent(new DragEvent('dragend', { bubbles: true }))");
   await evaluate("window.agendaPauses = false; Array.from(document.querySelectorAll('.agenda-toolbar button')).find(b => b.textContent === 'Actualiser').click()");
   await waitFor("document.querySelectorAll('.agenda-slot-pause').length === 0");
@@ -714,6 +735,11 @@ try {
   await evaluate("document.querySelector('.pro-settings-list button').click()");
   assert.equal(await evaluate("document.querySelector('input[aria-label=\"Début pause Lundi\"]').value"), "12:00");
   assert.equal(await evaluate("document.querySelector('input[aria-label=\"Fin pause Lundi\"]').value"), "13:00");
+  assert.equal(await evaluate("document.querySelector('.staff-skills input').checked"), true);
+  await evaluate("document.querySelector('.staff-skills input').click()");
+  assert.equal(await evaluate("document.querySelector('.pro-settings-editor button[type=submit]').disabled"), true);
+  assert.match(await evaluate("document.querySelector('.staff-skills').textContent"), /Soin — Masquée/);
+  await evaluate("document.querySelectorAll('.staff-skills input')[1].click()");
   await evaluate(`(() => {
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     const start = document.querySelector('input[aria-label="Début pause Lundi"]');
@@ -726,6 +752,10 @@ try {
   await evaluate("document.querySelector('.pro-panel .auth-form button[type=submit]').click()");
   await waitFor("window.staffSaveBody?.hours[0]?.pause_starts_at === '12:15'");
   assert.equal(await evaluate("window.staffSaveBody.hours[0].pause_ends_at"), "13:15");
+  assert.deepEqual(await evaluate("window.staffSaveBody.serviceIds"), [1]);
+  await evaluate("document.querySelector('.pro-settings-list button').click()");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.staff-skills input'), i => i.checked)"), [false, true, false]);
+  await evaluate("document.querySelector('.pro-settings-back').click()");
   await evaluate("Array.from(document.querySelectorAll('.pro-sidebar nav button')).find(b => b.textContent === 'Salon et horaires').click()");
   await waitFor("document.querySelector('.pro-panel h2')?.textContent === 'Mon salon et mes horaires'");
   await waitFor("document.querySelector('.salon-publication-steps')?.textContent.includes('Aucune prestation active.')");
@@ -904,6 +934,38 @@ try {
   await waitFor("!!document.querySelector('.pro-mobile-clients')?.getClientRects().length");
   await evaluate("document.querySelector('.pro-mobile-clients').click()");
   await waitFor("!!document.querySelector('.client-directory-row')");
+  const mutationsBeforeCreation = await evaluate("window.appointmentMutations");
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: true });
+  await evaluate("document.querySelector('.client-tools-actions button').click()");
+  await waitFor("!!document.querySelector('.client-tools form')");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true);
+  await evaluate(`(() => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    const values = { firstName: "Nadia", lastName: "Test", phone: "+213 550 12 34 56", email: "nadia@example.test", dateOfBirth: "1990-01-01" };
+    for (const field of document.querySelectorAll('.client-tools input')) {
+      setValue.call(field, values[field.name]);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  })()`);
+  await evaluate("document.querySelector('.client-tools button[type=submit]').click()");
+  await waitFor("document.querySelector('.client-profile-heading h3')?.textContent === 'Nadia Test'");
+  assert.match(await evaluate("document.querySelector('.client-appointment-history').textContent"), /Aucun rendez-vous/);
+  assert.equal(await evaluate("window.appointmentMutations"), mutationsBeforeCreation);
+  await evaluate("document.querySelector('.client-directory-profile-bar button').click()");
+  await waitFor("document.querySelectorAll('.client-directory-row').length === 2");
+  await evaluate("document.querySelector('.client-tools-actions button:last-child').click()");
+  await waitFor("document.querySelector('.client-pair')?.textContent.includes('nadia@example.test')");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true);
+  await evaluate("window.confirm = () => false; document.querySelector('.client-pair button').click()");
+  assert.equal(await evaluate("!!window.merged"), false);
+  await evaluate("window.confirm = () => true; document.querySelector('.client-pair button').click()");
+  await waitFor("document.querySelector('.client-linked')?.textContent.includes('nadia@example.test')");
+  assert.equal(await evaluate("document.querySelectorAll('.client-directory-row').length"), 1);
+  await evaluate("document.querySelector('.client-linked button').click()");
+  await waitFor("!document.querySelector('.client-linked') && document.querySelectorAll('.client-directory-row').length === 2 && !!document.querySelector('.client-profile-heading')");
+  assert.equal(await evaluate("document.querySelector('.client-profile-panel textarea').value"), "Nouvelle préférence");
+  await evaluate("document.querySelector('.client-directory-profile-bar button').click()");
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await evaluate("Array.from(document.querySelectorAll('.client-directory-actions button')).find(b => b.textContent === 'Ouvrir la fiche').click()");
   await waitFor("!!document.querySelector('.client-profile-panel textarea')");
   assert.equal(await evaluate("document.querySelector('.client-profile-panel textarea').value"), "Nouvelle préférence");
@@ -928,6 +990,10 @@ try {
   await evaluate("document.querySelector('.client-profile-actions button').click()");
   await waitFor("document.querySelector('.agenda-client-selected')?.textContent.includes('Test Client')");
   assert.equal(await evaluate("!!document.querySelector('.agenda-create .agenda-service-picker')"), true);
+  await evaluate("window.noSkills = true; document.querySelector('.agenda-create .agenda-service-picker input').click()");
+  await waitFor("document.querySelector('.agenda-create').textContent.includes('Aucun collaborateur ne réalise')");
+  assert.equal(await evaluate("document.querySelectorAll('.agenda-create option:disabled').length"), 2);
+  await evaluate("window.noSkills = false");
   await key("Escape");
   const mobileTab = (index) => evaluate(`document.querySelectorAll('.pro-mobile-tabs button')[${index}].click()`);
   await mobileTab(1);
@@ -1468,6 +1534,13 @@ try {
   await waitFor("document.querySelectorAll('.booking-content select').length === 1");
   assert.equal(await evaluate("document.querySelector('.booking-content select').value"), "");
   await evaluate("document.querySelector('.commercial-header a.admin-nav-link').click()");
+  await waitFor("document.querySelectorAll('.appointment-list .appointment-card').length === 2");
+  await evaluate("window.noSkills = true; window.staffUnavailable = ''; document.querySelector('.appointment-list .appointment-card a.admin-nav-link').click()");
+  await waitFor("document.querySelector('.booking-content')?.textContent.includes('Aucun collaborateur ne réalise')");
+  assert.equal(await evaluate("document.querySelector('.booking-content select').value"), "");
+  assert.equal(await evaluate("document.querySelectorAll('.booking-content option:disabled').length"), 2);
+  assert.equal(await evaluate("document.querySelectorAll('.booking-time-option, .booking-content .next-slot').length"), 0);
+  await evaluate("window.noSkills = false; document.querySelector('.commercial-header a.admin-nav-link').click()");
   await waitFor("document.querySelectorAll('.appointment-list .appointment-card').length === 2");
   await evaluate("window.staffUnavailable = 'absent'; document.querySelector('.appointment-list .appointment-card a.admin-nav-link').click()");
   await waitFor("document.querySelector('.booking-content [role=status]')?.textContent.includes('collaborateur n’est plus disponible')");

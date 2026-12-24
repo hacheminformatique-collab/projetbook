@@ -367,7 +367,8 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
   } : null;
   const serviceKey = serviceIds.join(",");
   const assignedId = staffId || String(staffBySlot[time] ?? "");
-  const selectedStaff = staffMembers.find((member) => String(member.id) === assignedId && !member.is_absent);
+  const selectedStaff = staffMembers.find((member) => String(member.id) === assignedId && !member.is_absent && member.is_qualified !== false);
+  const noQualifiedStaff = staffMembers.length > 0 && staffMembers.every((member) => member.is_qualified === false);
   const client = session?.authenticated && session.account?.role === "client";
   const canConfirm = client && selected && slots.includes(time) && (!staffMembers.length || selectedStaff)
     && !loading && !saving && !slotError && (!appointmentId || (initialSelection.appointmentVersion && !stale));
@@ -409,6 +410,12 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
         setStaffMembers(activeStaff);
         const requestedStaff = activeStaff.find((member) => String(member.id) === staffId);
         setNextSlot(result.nextSlot);
+        if (requestedStaff?.is_qualified === false) {
+          setStaffId("");
+          setTimeRestoreNotice("Ce collaborateur ne réalise pas toutes ces prestations. Vérifiez votre choix avant de sélectionner un horaire.");
+          timeToRestore.current = "";
+          return;
+        }
         if (staffId && (!requestedStaff || requestedStaff.is_absent)) {
           if (!requestedStaff) setStaffId("");
           setTimeRestoreNotice("Ce collaborateur n’est plus disponible pour cette date. Choisissez une autre date ou un autre collaborateur.");
@@ -541,13 +548,16 @@ function BookingForm({ salonId, salonName, salonAddress, services, session, appo
         {staffMembers.length > 0 && <label>Collaborateur
           <select value={staffId} onChange={(event) => { timeToRestore.current = ""; setStaffId(event.target.value); setTime(""); setTimeRestoreNotice(""); }} disabled={saving}>
             <option value="">Premier collaborateur disponible</option>
-            {staffMembers.map((member) => <option key={member.id} value={member.id}>{member.name}{member.is_absent ? " — Absent ce jour" : ""}</option>)}
+            {staffMembers.map((member) => <option key={member.id} value={member.id} disabled={member.is_qualified === false}>
+              {member.name}{member.is_qualified === false ? " — Prestations non proposées" : member.is_absent ? " — Absent ce jour" : ""}
+            </option>)}
           </select>
         </label>}
         {loading && <p role="status">Recherche des créneaux…</p>}
         {slotError && <p className="form-message form-error" role="alert">{slotError}</p>}
         {timeRestoreNotice && <p className="field-hint" role="status">{timeRestoreNotice}</p>}
-        {!loading && serviceKey && date && !slotError && slots.length === 0 && <div>
+        {!loading && !slotError && noQualifiedStaff && <p role="status">Aucun collaborateur ne réalise toutes ces prestations. Modifiez votre sélection ou réservez-les séparément.</p>}
+        {!loading && serviceKey && date && !slotError && !noQualifiedStaff && slots.length === 0 && <div>
           <p>Aucun créneau disponible ce jour. {nextSlot ? "Voici la prochaine disponibilité :" : "Choisissez une autre date."}</p>
           {nextSlot && <button type="button" className="next-slot" disabled={saving} onClick={() => {
             timeToRestore.current = nextSlot.time;

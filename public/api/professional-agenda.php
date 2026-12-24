@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/salon-clients.php';
 
 $method = bookili_booking_method();
 $data = $method === 'POST' ? bookili_read_json() : [];
@@ -15,27 +15,7 @@ try {
             bookili_json_response(422, ['error' => 'Saisissez au moins 2 caractères pour rechercher un client.']);
         }
         bookili_rate_limit($pdo, 'professional-client-search', 120);
-        $statement = $pdo->prepare(
-            "SELECT c.account_id AS id, c.first_name, c.last_name, c.phone_number, c.date_of_birth, a.email,
-                    MAX(b.starts_at) AS latest_appointment
-             FROM appointments b
-             INNER JOIN client_profiles c ON c.account_id = b.client_id
-             INNER JOIN accounts a ON a.id = c.account_id AND a.status = 'active' AND a.role = 'client'
-             WHERE b.salon_id = :salon AND b.client_id <> :professional
-               AND (LOCATE(:name, CONCAT(c.first_name, ' ', c.last_name)) > 0
-                    OR LOCATE(:first, c.first_name) > 0 OR LOCATE(:last, c.last_name) > 0
-                    OR LOCATE(:phone, REPLACE(c.phone_number, ' ', '')) > 0)
-             GROUP BY c.account_id, c.first_name, c.last_name, c.phone_number, c.date_of_birth, a.email
-             ORDER BY latest_appointment DESC, c.last_name, c.first_name LIMIT 20"
-        );
-        $phoneSearch = preg_match('/^[+0-9\s().-]+$/D', $query)
-            ? preg_replace('/[^0-9+]/', '', $query)
-            : $query;
-        $statement->execute([
-            'salon' => $salon['id'], 'professional' => $account['id'],
-            'name' => $query, 'first' => $query, 'last' => $query, 'phone' => $phoneSearch,
-        ]);
-        bookili_json_response(200, ['clients' => $statement->fetchAll()]);
+        bookili_json_response(200, bookili_salon_client_list($pdo, (int) $salon['id'], $query, 1, true));
     }
     if ($method === 'POST') {
         $appointmentId = bookili_id($data['appointmentId'] ?? null);
@@ -69,7 +49,9 @@ try {
         $statement = $pdo->prepare(
             "SELECT b.id, b.starts_at, b.service_name, n.note
              FROM appointments b INNER JOIN appointment_private_notes n ON n.appointment_id = b.id
-             WHERE b.salon_id = :salon AND b.client_id = :client AND b.id <> :id
+             INNER JOIN salon_clients sc ON sc.salon_id = b.salon_id AND sc.client_id = b.client_id
+             INNER JOIN salon_clients current_client ON current_client.salon_id = sc.salon_id AND current_client.client_id = :client
+             WHERE b.salon_id = :salon AND COALESCE(sc.merged_into, sc.client_id) = COALESCE(current_client.merged_into, current_client.client_id) AND b.id <> :id
                AND b.status = 'confirmed' AND b.ends_at <= :now AND n.note <> ''
              ORDER BY b.starts_at DESC, b.id DESC LIMIT 10"
         );
@@ -130,6 +112,9 @@ try {
     );
     $statement->execute(['salon' => $salon['id'], 'weekday' => (int) $day->format('N')]);
     $staff = $statement->fetchAll();
+    $skills = bookili_staff_services($pdo, [$salon['id']]);
+    foreach ($staff as &$member) $member['serviceIds'] = $skills[$member['id']] ?? null;
+    unset($member);
     $statement = $pdo->prepare(
         'SELECT a.staff_id, a.reason FROM staff_absences a
          INNER JOIN staff_members m ON m.id = a.staff_id

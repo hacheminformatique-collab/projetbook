@@ -115,7 +115,7 @@ if ($pdo instanceof PDO) {
         'accounts', 'password_resets', 'registration_rate_limits', 'platform_setup', 'homepage_image',
         'client_profiles', 'client_marketing_preferences', 'client_favorites', 'professional_applications', 'professional_profiles',
         'salons', 'salon_profile_entries', 'salon_photos', 'services', 'salon_hours', 'salon_closures',
-        'staff_members', 'staff_hours', 'staff_absences', 'appointments', 'appointment_private_notes',
+        'staff_members', 'staff_hours', 'staff_absences', 'staff_services', 'salon_clients', 'appointments', 'appointment_private_notes',
         'professional_client_notes', 'appointment_services', 'notification_outbox', 'products', 'stock_movements', 'stock_suppliers',
         'stock_orders', 'stock_order_items', 'stock_order_receipts', 'stock_batches',
         'cash_sales', 'cash_sale_lines', 'cash_tickets', 'cash_ticket_lines', 'gift_cards', 'gift_card_events',
@@ -138,6 +138,8 @@ if ($pdo instanceof PDO) {
 
     $requiredColumns = [
         'accounts' => ['session_version'],
+        'salon_clients' => ['salon_id', 'client_id', 'added_manually', 'merged_into'],
+        'staff_services' => ['staff_id', 'service_id'],
         'products' => ['category', 'max_stock_quantity', 'supplier_id'],
         'stock_movements' => ['is_count'],
         'appointments' => ['notification_version', 'no_show_at'],
@@ -165,6 +167,19 @@ if ($pdo instanceof PDO) {
         $missingColumns === [],
         $missingColumns === [] ? '' : 'Colonnes manquantes : ' . implode(', ', $missingColumns) . '. Appliquez les migrations requises dans l’ordre.',
     );
+    if (!$missing && !$missingColumns) {
+        $unlinked = $pdo->query(
+            'SELECT 1 FROM appointments b
+             INNER JOIN client_profiles c ON c.account_id = b.client_id
+             LEFT JOIN salon_clients sc ON sc.salon_id = b.salon_id AND sc.client_id = b.client_id
+             WHERE sc.client_id IS NULL LIMIT 1'
+        )->fetchColumn();
+        preflight_result(
+            'Clients des rendez-vous rattachés aux salons',
+            $unlinked === false,
+            'Des fiches manquent dans le fichier clients. Reprenez la migration 035 pendant la maintenance.',
+        );
+    }
 }
 
 echo "\n{$failures} erreur(s), {$warnings} avertissement(s).\n";

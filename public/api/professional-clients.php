@@ -1,18 +1,108 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/salon-clients.php';
+
+function bookili_duplicate_candidates(PDO $pdo, int $salonId, ?array $ids = null): PDOStatement
+{
+    $statement = $pdo->prepare(
+        "SELECT c.account_id AS id, c.first_name, c.last_name, c.phone_number, c.date_of_birth, a.email,
+                LOWER(TRIM(c.first_name)) AS first_key, LOWER(TRIM(c.last_name)) AS last_key,
+                EXISTS (SELECT 1 FROM salon_clients child WHERE child.salon_id = sc.salon_id AND child.merged_into = sc.client_id) AS has_links
+         FROM salon_clients sc
+         INNER JOIN client_profiles c ON c.account_id = sc.client_id
+         INNER JOIN accounts a ON a.id = sc.client_id AND a.role = 'client' AND a.status = 'active'
+         WHERE sc.salon_id = ? AND sc.merged_into IS NULL
+           AND (sc.added_manually = 1 OR EXISTS (
+                SELECT 1 FROM appointments b WHERE b.salon_id = sc.salon_id AND b.client_id = sc.client_id AND b.status = 'confirmed'
+           ) OR EXISTS (SELECT 1 FROM salon_clients child WHERE child.salon_id = sc.salon_id AND child.merged_into = sc.client_id))"
+         . ($ids ? ' AND sc.client_id IN (?, ?) FOR UPDATE' : ' ORDER BY sc.client_id')
+    );
+    $statement->execute([$salonId, ...($ids ?? [])]);
+    return $statement;
+}
+
+function bookili_duplicate_keys(array $row): array
+{
+    $identity = preg_replace('/\s+/u', ' ', $row['first_key'] . "\0" . $row['last_key']);
+    $keys = ["identity:$identity\0" . $row['date_of_birth'] => 'Même nom, prénom et date de naissance'];
+    $phone = preg_replace('/[^\d+]/', '', $row['phone_number']);
+    $phone = preg_replace('/^(?:\+213|00213)0?(\d{8,9})$/D', '0$1', $phone);
+    if (preg_match('/^\+?\d{8,15}$/D', $phone)) $keys['phone:' . $phone] = 'Même téléphone';
+    return $keys;
+}
+
+function bookili_duplicate_pairs(PDO $pdo, int $salonId, int $page): array
+{
+    $seen = [];
+    $pairs = [];
+    $skip = ($page - 1) * 25;
+    foreach (bookili_duplicate_candidates($pdo, $salonId) as $row) {
+        $keys = bookili_duplicate_keys($row);
+        unset($row['first_key'], $row['last_key']);
+        $row['id'] = (int) $row['id'];
+        $matches = [];
+        foreach ($keys as $key => $reason) {
+            // Compare only within a matching group, including families sharing one phone.
+            foreach ($seen[$key] ?? [] as $first) {
+                if (isset($matches[$first['id']])) continue;
+                $matches[$first['id']] = true;
+                if ($skip-- > 0) continue;
+                if (count($pairs) === 25) return ['pairs' => $pairs, 'hasMore' => true];
+                $pairs[] = ['first' => $first, 'second' => $row, 'reason' => $reason];
+            }
+            $seen[$key][] = $row;
+        }
+    }
+    return ['pairs' => $pairs, 'hasMore' => false];
+}
+
+function bookili_change_merge(PDO $pdo, int $salonId, int $primary, int $source, bool $merge): void
+{
+    if ($merge) {
+        $rows = [];
+        foreach (bookili_duplicate_candidates($pdo, $salonId, [$primary, $source]) as $row) $rows[$row['id']] = $row;
+        if (!isset($rows[$primary], $rows[$source])) {
+            $pdo->rollBack();
+            bookili_json_response(404, ['error' => 'Fiche introuvable ou déjà fusionnée. Actualisez les doublons.']);
+        }
+        if ($rows[$source]['has_links'] || !array_intersect_key(bookili_duplicate_keys($rows[$primary]), bookili_duplicate_keys($rows[$source]))) {
+            $pdo->rollBack();
+            bookili_json_response(409, ['error' => 'Ces fiches ne correspondent plus ou la fiche à rattacher regroupe déjà des clients. Vérifiez les doublons.']);
+        }
+        $pdo->prepare('UPDATE salon_clients SET merged_into = ? WHERE salon_id = ? AND client_id = ?')
+            ->execute([$primary, $salonId, $source]);
+    } else {
+        $statement = $pdo->prepare('UPDATE salon_clients SET merged_into = NULL WHERE salon_id = ? AND client_id = ? AND merged_into = ?');
+        $statement->execute([$salonId, $source, $primary]);
+        if ($statement->rowCount() !== 1) {
+            $pdo->rollBack();
+            bookili_json_response(404, ['error' => 'Cette fusion est introuvable dans votre établissement.']);
+        }
+    }
+}
 
 function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientId, int $historyPage): never
 {
     $statement = $pdo->prepare(
         'SELECT c.account_id AS id, c.first_name, c.last_name, c.phone_number, c.date_of_birth, a.email
-         FROM client_profiles c INNER JOIN accounts a ON a.id = c.account_id AND a.role = \'client\'
-         WHERE c.account_id = :client
-           AND EXISTS (SELECT 1 FROM appointments b WHERE b.salon_id = :salon AND b.client_id = c.account_id)'
+         FROM salon_clients sc INNER JOIN client_profiles c ON c.account_id = COALESCE(sc.merged_into, sc.client_id)
+         INNER JOIN accounts a ON a.id = c.account_id AND a.role = \'client\'
+         WHERE sc.client_id = :client AND sc.salon_id = :salon'
     );
     $statement->execute(['client' => $clientId, 'salon' => $salonId]);
     $client = $statement->fetch();
     if (!$client) bookili_json_response(404, ['error' => 'Client introuvable dans votre établissement.']);
+    $clientId = (int) $client['id'];
+    $statement = $pdo->prepare(
+        "SELECT sc.client_id AS id, c.first_name, c.last_name, c.phone_number, a.email, n.note AS private_note
+         FROM salon_clients sc INNER JOIN client_profiles c ON c.account_id = sc.client_id
+         INNER JOIN accounts a ON a.id = sc.client_id
+         LEFT JOIN professional_client_notes n ON n.salon_id = sc.salon_id AND n.client_id = sc.client_id
+         WHERE sc.salon_id = ? AND sc.merged_into = ? ORDER BY sc.client_id"
+    );
+    $statement->execute([$salonId, $clientId]);
+    $linked = $statement->fetchAll();
+    $ids = implode(',', [$clientId, ...array_map('intval', array_column($linked, 'id'))]);
 
     $now = bookili_now()->format('Y-m-d H:i:s');
     $statement = $pdo->prepare(
@@ -22,10 +112,10 @@ function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientI
                 COALESCE(SUM(status = 'cancelled'), 0) AS cancelled_count,
                 MAX(CASE WHEN status = 'confirmed' AND ends_at <= :last_now THEN starts_at END) AS latest_visit,
                 MIN(CASE WHEN status = 'confirmed' AND starts_at > :next_now THEN starts_at END) AS next_appointment
-         FROM appointments WHERE salon_id = :salon AND client_id = :client"
+         FROM appointments WHERE salon_id = :salon AND client_id IN ($ids)"
     );
     $statement->execute([
-        'last_now' => $now, 'next_now' => $now, 'salon' => $salonId, 'client' => $clientId,
+        'last_now' => $now, 'next_now' => $now, 'salon' => $salonId,
     ]);
     $stats = $statement->fetch();
 
@@ -38,9 +128,9 @@ function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientI
                 MAX(CASE WHEN b.status = 'confirmed' AND b.ends_at <= :last_now THEN b.starts_at END) AS last_paid_visit
          FROM appointments b
          INNER JOIN cash_sales cs ON cs.appointment_id = b.id AND cs.voided_at IS NULL
-         WHERE b.salon_id = :salon AND b.client_id = :client AND cs.salon_id = b.salon_id"
+         WHERE b.salon_id = :salon AND b.client_id IN ($ids) AND cs.salon_id = b.salon_id"
     );
-    $statement->execute(['salon' => $salonId, 'client' => $clientId, 'visit_now' => $now, 'first_now' => $now, 'last_now' => $now]);
+    $statement->execute(['salon' => $salonId, 'visit_now' => $now, 'first_now' => $now, 'last_now' => $now]);
     $activity = $statement->fetch();
     foreach (['total_spent_dzd', 'total_collected_dzd', 'total_gift_card_dzd', 'paid_visit_days'] as $field) {
         $client[$field] = (int) $activity[$field];
@@ -65,16 +155,16 @@ function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientI
     $client += $stats;
 
     $statement = $pdo->prepare(
-        'SELECT b.id, b.starts_at, b.ends_at, b.service_name, b.price_dzd, b.status,
+        'SELECT b.id, b.client_id, b.starts_at, b.ends_at, b.service_name, b.price_dzd, b.status,
                 COALESCE(n.note, \'\') AS private_note, cs.total_dzd AS sale_total_dzd,
                 cs.payment_method, cs.voided_at
          FROM appointments b
          LEFT JOIN appointment_private_notes n ON n.appointment_id = b.id
          LEFT JOIN cash_sales cs ON cs.appointment_id = b.id AND cs.salon_id = b.salon_id
-         WHERE b.salon_id = :salon AND b.client_id = :client
+         WHERE b.salon_id = :salon AND b.client_id IN (' . $ids . ')
          ORDER BY b.starts_at DESC, b.id DESC LIMIT 51 OFFSET ' . (($historyPage - 1) * 50)
     );
-    $statement->execute(['salon' => $salonId, 'client' => $clientId]);
+    $statement->execute(['salon' => $salonId]);
     $appointments = $statement->fetchAll();
     foreach ($appointments as &$appointment) {
         $appointment['id'] = (int) $appointment['id'];
@@ -84,6 +174,7 @@ function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientI
     unset($appointment);
     bookili_json_response(200, [
         'client' => $client,
+        'linkedClients' => $linked,
         'appointments' => array_slice($appointments, 0, 50),
         'historyPage' => $historyPage,
         'hasMoreHistory' => count($appointments) > 50,
@@ -100,6 +191,29 @@ try {
     $salonId = (int) $salon['id'];
 
     if ($method === 'POST') {
+        if (($data['action'] ?? '') === 'create') {
+            $client = bookili_new_client_fields($data['newClient'] ?? null);
+            bookili_rate_limit($pdo, 'salon-client-create', 60);
+            $pdo->beginTransaction();
+            bookili_own_salon($pdo, (int) $account['id'], true);
+            $id = bookili_create_client($pdo, $client);
+            $pdo->prepare('INSERT INTO salon_clients (salon_id, client_id, added_manually) VALUES (?, ?, 1)')
+                ->execute([$salonId, $id]);
+            $pdo->commit();
+            bookili_json_response(201, ['clientId' => $id, 'message' => 'Fiche créée sans rendez-vous.']);
+        }
+        if (in_array($data['action'] ?? '', ['merge', 'unmerge'], true)) {
+            $primary = bookili_id($data['clientId'] ?? null);
+            $source = bookili_id($data['sourceId'] ?? null);
+            if ($primary === $source) bookili_json_response(422, ['error' => 'Sélectionnez deux fiches différentes.']);
+            $merge = $data['action'] === 'merge';
+            bookili_rate_limit($pdo, 'salon-client-merge', 120);
+            $pdo->beginTransaction();
+            bookili_own_salon($pdo, (int) $account['id'], true);
+            bookili_change_merge($pdo, $salonId, $primary, $source, $merge);
+            $pdo->commit();
+            bookili_json_response(200, ['message' => $merge ? 'Fiches fusionnées pour votre établissement.' : 'Les deux fiches sont de nouveau séparées.']);
+        }
         if (($data['action'] ?? '') !== 'save_note') {
             bookili_json_response(422, ['error' => 'Action de fiche client invalide.']);
         }
@@ -112,7 +226,7 @@ try {
         $pdo->beginTransaction();
         bookili_own_salon($pdo, (int) $account['id'], true);
         $statement = $pdo->prepare(
-            'SELECT id FROM appointments WHERE salon_id = :salon AND client_id = :client ORDER BY id LIMIT 1 FOR UPDATE'
+            'SELECT client_id FROM salon_clients WHERE salon_id = :salon AND client_id = :client AND merged_into IS NULL FOR UPDATE'
         );
         $statement->execute(['salon' => $salonId, 'client' => $clientId]);
         if (!$statement->fetchColumn()) {
@@ -145,54 +259,10 @@ try {
     if (strlen($query) > 120 || ($query !== '' && strlen($query) < 2) || $page > 10000) {
         bookili_json_response(422, ['error' => 'Recherche invalide ou trop courte. Saisissez au moins 2 caractères.']);
     }
-    $where = "b.salon_id = :salon AND b.status = 'confirmed'";
-    $params = ['salon' => $salonId];
-    if ($query !== '') {
-        $phoneSearch = preg_match('/^[+0-9\s().-]+$/D', $query)
-            ? preg_replace('/[^0-9+]/', '', $query)
-            : $query;
-        $where .= ' AND (LOCATE(:full_name, CONCAT(c.first_name, \' \', c.last_name)) > 0
-                        OR LOCATE(:first_name, c.first_name) > 0 OR LOCATE(:last_name, c.last_name) > 0
-                        OR LOCATE(:phone, REPLACE(c.phone_number, \' \', \'\')) > 0
-                        OR LOCATE(:email, a.email) > 0)';
-        $params += [
-            'full_name' => $query, 'first_name' => $query, 'last_name' => $query,
-            'phone' => $phoneSearch, 'email' => $query,
-        ];
+    if (($_GET['view'] ?? '') === 'duplicates') {
+        bookili_json_response(200, bookili_duplicate_pairs($pdo, $salonId, $page));
     }
-    $statement = $pdo->prepare(
-        "SELECT COUNT(DISTINCT b.client_id) FROM appointments b
-         INNER JOIN client_profiles c ON c.account_id = b.client_id
-         INNER JOIN accounts a ON a.id = c.account_id AND a.role = 'client'
-         WHERE $where"
-    );
-    $statement->execute($params);
-    $total = (int) $statement->fetchColumn();
-
-    $statement = $pdo->prepare(
-        "SELECT c.account_id AS id, c.first_name, c.last_name, c.phone_number, a.email,
-                COUNT(*) AS appointment_count,
-                MAX(CASE WHEN b.ends_at <= :latest_now THEN b.starts_at END) AS latest_visit
-         FROM appointments b
-         INNER JOIN client_profiles c ON c.account_id = b.client_id
-         INNER JOIN accounts a ON a.id = c.account_id AND a.role = 'client'
-         WHERE $where
-         GROUP BY c.account_id, c.first_name, c.last_name, c.phone_number, a.email
-         ORDER BY c.last_name, c.first_name, c.account_id LIMIT 51 OFFSET " . (($page - 1) * 50)
-    );
-    $statement->execute(['latest_now' => bookili_now()->format('Y-m-d H:i:s')] + $params);
-    $clients = $statement->fetchAll();
-    foreach ($clients as &$client) {
-        foreach (['id', 'appointment_count'] as $field) $client[$field] = (int) $client[$field];
-    }
-    unset($client);
-    bookili_json_response(200, [
-        'clients' => array_slice($clients, 0, 50),
-        'hasMore' => count($clients) > 50,
-        'total' => $total,
-        'page' => $page,
-        'query' => $query,
-    ]);
+    bookili_json_response(200, bookili_salon_client_list($pdo, $salonId, $query, $page));
 } catch (Throwable $error) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
     bookili_database_error($error);

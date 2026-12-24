@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/salon-clients.php';
 
 $method = bookili_booking_method();
 $data = $method === 'POST' ? bookili_read_json() : [];
@@ -92,19 +92,7 @@ try {
             }
             $salonId = (int) bookili_own_salon($pdo, (int) $account['id'])['id'];
             if (isset($data['newClient'])) {
-                if (!is_array($data['newClient'])) bookili_json_response(422, ['error' => 'Informations du client invalides.']);
-                $newClient = $data['newClient'];
-                $newClient['firstName'] = bookili_required_text($newClient, 'firstName', 100);
-                $newClient['lastName'] = bookili_required_text($newClient, 'lastName', 100);
-                $newClient['email'] = bookili_normalize_email($newClient);
-                $newClient['phone'] = bookili_required_text($newClient, 'phone', 32);
-                $newClient['dateOfBirth'] = bookili_required_text($newClient, 'dateOfBirth', 10);
-                $birthDate = DateTimeImmutable::createFromFormat('!Y-m-d', $newClient['dateOfBirth']);
-                if (!bookili_valid_phone($newClient['phone'])
-                    || !$birthDate || $birthDate->format('Y-m-d') !== $newClient['dateOfBirth']
-                    || $birthDate > new DateTimeImmutable('today')) {
-                    bookili_json_response(422, ['error' => 'Vérifiez le téléphone et la date de naissance du client.']);
-                }
+                $newClient = bookili_new_client_fields($data['newClient']);
             } else {
                 $existingClientId = bookili_id($data['clientId'] ?? null);
             }
@@ -148,29 +136,14 @@ try {
     $clientId = (int) $account['id'];
     if ($action === 'book' && $professional) {
         if ($newClient !== null) {
-            $pdo->prepare(
-                "INSERT INTO accounts (email, password_hash, role, status)
-                 VALUES (:email, :password, 'client', 'active')"
-            )->execute([
-                'email' => $newClient['email'],
-                'password' => password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT),
-            ]);
-            $clientId = (int) $pdo->lastInsertId();
-            $pdo->prepare(
-                'INSERT INTO client_profiles (account_id, first_name, last_name, date_of_birth, phone_number)
-                 VALUES (:account, :first, :last, :birth, :phone)'
-            )->execute([
-                'account' => $clientId, 'first' => $newClient['firstName'], 'last' => $newClient['lastName'],
-                'birth' => $newClient['dateOfBirth'], 'phone' => $newClient['phone'],
-            ]);
-            $pdo->prepare(
-                'INSERT INTO client_marketing_preferences (account_id, consent, updated_at) VALUES (:id, 0, :updated)'
-            )->execute(['id' => $clientId, 'updated' => bookili_now()->format('Y-m-d H:i:s')]);
+            $clientId = bookili_create_client($pdo, $newClient);
         } else {
             $statement = $pdo->prepare(
-                "SELECT id FROM accounts WHERE id = :id AND role = 'client' AND status = 'active' FOR UPDATE"
+                "SELECT a.id FROM accounts a INNER JOIN salon_clients sc ON sc.client_id = a.id
+                 WHERE a.id = :id AND sc.salon_id = :salon AND sc.merged_into IS NULL
+                 AND a.role = 'client' AND a.status = 'active' FOR UPDATE"
             );
-            $statement->execute(['id' => $existingClientId]);
+            $statement->execute(['id' => $existingClientId, 'salon' => $salonId]);
             $clientId = (int) $statement->fetchColumn();
             if ($clientId < 1) {
                 $pdo->rollBack();
@@ -249,7 +222,12 @@ try {
             $pdo->rollBack();
             bookili_json_response(409, ['error' => 'Le tarif ou la durée a changé. Rechargez la page pour consulter la prestation avant de confirmer.']);
         }
-        $slots = bookili_day_slots($schedule, $day, $service['duration_minutes'], $staffId);
+        $choices = bookili_staff_choices($schedule, [$service]);
+        if (isset($schedule['staff'][$staffId]) && !isset($choices[$staffId])) {
+            $pdo->rollBack();
+            bookili_json_response(422, ['error' => 'Ce collaborateur ne réalise pas toutes les prestations choisies.']);
+        }
+        $slots = bookili_day_slots($schedule, $day, $choices, $staffId);
         if (!array_key_exists($time, $slots)) {
             $pdo->rollBack();
             bookili_json_response(409, ['error' => 'Ce créneau n’est plus disponible. Choisissez un autre horaire.']);
@@ -262,6 +240,9 @@ try {
             'staff_id' => $staffId > 0 ? $staffId : null,
         ];
         if ($action === 'book') {
+            $pdo->prepare(
+                'INSERT INTO salon_clients (salon_id, client_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE client_id = client_id'
+            )->execute([$salonId, $clientId]);
             $sql = 'INSERT INTO appointments (salon_id, client_id, service_id, staff_id, service_name, price_dzd, starts_at, ends_at)
                     VALUES (:salon_id, :client_id, :service_id, :staff_id, :service_name, :price, :starts, :ends)';
             $params += ['salon_id' => $salonId, 'client_id' => $clientId];
@@ -293,8 +274,5 @@ try {
     bookili_json_response($action === 'book' ? 201 : 200, $response);
 } catch (Throwable $error) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
-    if ($error instanceof PDOException && $error->getCode() === '23000') {
-        bookili_json_response(409, ['error' => 'Un compte existe déjà avec cette adresse e-mail. Recherchez le client par son nom ou son téléphone.']);
-    }
     bookili_database_error($error);
 }
