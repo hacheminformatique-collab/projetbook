@@ -30,7 +30,7 @@ try {
         $salon = bookili_public_salon($pdo, bookili_id($_GET['id']));
         $statement = $pdo->prepare(
             'SELECT id, name, category, duration_minutes, price_dzd FROM services
-             WHERE salon_id = :id AND is_active = 1 ORDER BY name'
+             WHERE salon_id = :id AND is_active = 1 ORDER BY ' . BOOKILI_SERVICE_ORDER
         );
         $statement->execute(['id' => $salon['id']]);
         $services = $statement->fetchAll();
@@ -127,7 +127,7 @@ try {
         $ids = implode(',', array_map('intval', array_column($salons, 'id')));
         $statement = $pdo->prepare(
             "SELECT s.id, v.id AS serviceId, v.name AS serviceName, v.duration_minutes, v.price_dzd
-             $sql AND s.id IN ($ids) ORDER BY v.duration_minutes, v.price_dzd, v.id"
+             $sql AND s.id IN ($ids) ORDER BY v.duration_minutes, v.price_dzd, v.display_order IS NULL, v.display_order, v.id"
         );
         $statement->execute($params);
         $services = [];

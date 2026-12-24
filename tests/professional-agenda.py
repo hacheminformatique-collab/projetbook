@@ -216,9 +216,53 @@ def main():
     members = []
     for name in ("Equipe A", "Equipe B"):
         staff = expect(professional.request("professional-staff.php", {
-            "action": "save", "name": name, "isActive": True,
+            "action": "save", "name": name, "isActive": True, "agendaColor": "#145E74",
         }), 200)["staff"]
         members.append(next(item for item in staff if item["name"] == name))
+    for path, key, entries in (
+        ("professional-staff.php", "staff", members),
+        ("professional-services.php", "services", [service, alternate]),
+    ):
+        ids = [int(item["id"]) for item in entries]
+        reorder = {"action": "reorder", "previousIds": ids, "ids": ids[::-1]}
+        expect(professional.request(path, reorder, csrf=False), 403)
+        expect(other_pro.request(path, reorder), 409)
+        for invalid in ([ids[0]], [ids[1], ids[1]], [ids[0], 999999]):
+            expect(professional.request(path, {**reorder, "ids": invalid}), 422)
+        ordered = expect(professional.request(path, reorder), 200)[key]
+        assert [int(item["id"]) for item in ordered] == ids[::-1]
+        expect(professional.request(path, reorder), 409)
+        assert [int(item["id"]) for item in expect(professional.request(agenda_path), 200)[key]] == ids[::-1]
+    expect(professional.request("professional-salon.php", booking.salon_payload(salon)), 200)
+    service_order = [int(alternate["id"]), int(service["id"])]
+    assert [item["id"] for item in expect(guest.request(f"salons.php?id={salon['id']}"), 200)["services"]] == service_order
+    assert [item["id"] for item in expect(professional.request("professional-cash.php?view=catalog&kind=service"), 200)["items"]] == service_order
+    active_team = expect(guest.request(f"availability.php?salonId={salon['id']}&serviceId={service['id']}&date={day}&anyStaff=1"), 200)
+    assert set(active_team["staffBySlot"].values()) == {members[1]["id"]}
+    expect(professional.request("professional-salon.php", booking.salon_payload(salon, public=False)), 200)
+    edit = {**service_payload, "id": int(service["id"])}
+    expect(professional.request("professional-services.php", {**edit, "agendaColor": "pink"}), 422)
+    expect(professional.request("professional-staff.php", {
+        "action": "save", "staffId": members[0]["id"], "name": members[0]["name"], "isActive": True, "agendaColor": "#12",
+    }), 422)
+    expect(professional.request("professional-services.php", {**edit, "agendaColor": "#0077CC"}), 200)
+    expect(professional.request("professional-services.php", edit), 200)
+    colored = expect(professional.request(agenda_path), 200)
+    assert colored["staff"][0]["agenda_color"] == "#145e74"
+    assert next(item for item in colored["appointments"] if item["id"] == multiple)["service_color"] == "#0077cc"
+    assert next(item for item in colored["appointments"] if item["id"] == multiple)["services"] == expected_details
+    reset = expect(professional.request("professional-services.php", {**edit, "agendaColor": None}), 200)
+    assert reset["services"][1]["agenda_color"] is None
+    copied = expect(professional.request("professional-services.php", {
+        **service_payload, "name": "Coupe (copie)", "isActive": False, "agendaColor": "#0077CC",
+    }), 200)["services"]
+    assert copied[1]["name"] == "Coupe" and copied[-1]["id"] != service["id"] and not copied[-1]["is_active"]
+    full_order = [copied[-1]["id"], *service_order]
+    expect(professional.request("professional-services.php", {
+        "action": "reorder", "previousIds": [item["id"] for item in copied], "ids": full_order,
+    }), 200)
+    assert [item["id"] for item in expect(professional.request("professional-staff.php"), 200)["services"]] == full_order
+    assert [item["id"] for item in expect(professional.request(agenda_path), 200)["services"]] == service_order
     absence_start = (datetime.date.fromisoformat(day) + datetime.timedelta(days=2)).isoformat()
     absence_end = (datetime.date.fromisoformat(day) + datetime.timedelta(days=3)).isoformat()
     absences_path = "professional-staff-absences.php"
@@ -286,7 +330,8 @@ def main():
         "action": "save", "staffId": int(members[1]["id"]), "name": members[1]["name"], "isActive": False,
     }), 200)
     agenda = expect(professional.request(agenda_path), 200)
-    assert any(not int(member["is_active"]) and int(member["id"]) == int(members[1]["id"]) for member in agenda["staff"])
+    assert not int(agenda["staff"][0]["is_active"]) and int(agenda["staff"][0]["id"]) == int(members[1]["id"])
+    assert agenda["staff"][0]["agenda_color"] == "#145e74"
     assert any(int(item["staff_id"] or 0) == int(members[1]["id"]) for item in agenda["appointments"])
     assert any(item["staff_id"] is None for item in agenda["appointments"])
     expect(professional.request("professional-agenda.php?date=2026-02-30"), 422)

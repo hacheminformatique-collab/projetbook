@@ -506,7 +506,7 @@ function bookili_cash_catalog(PDO $pdo, int $salonId): never
         'SELECT id, name, price_dzd' . ($product ? ', quantity, reference FROM products' : ' FROM services')
         . ' WHERE salon_id = :salon AND is_active = 1 AND (LOCATE(:q, name) > 0'
         . ($product ? ' OR LOCATE(:reference, reference) > 0' : '')
-        . ') ORDER BY name, id LIMIT 51'
+        . ') ORDER BY ' . ($product ? 'name, id' : BOOKILI_SERVICE_ORDER) . ' LIMIT 51'
     );
     $params = ['salon' => $salonId, 'q' => trim($query)];
     if ($product) $params['reference'] = $params['q'];
@@ -563,7 +563,7 @@ function bookili_cash_overview(PDO $pdo, int $salonId, bool $statistics = false,
     if ($statistics) {
         $scope = $_GET['staff'] ?? 'all';
         $staffScope = in_array($scope, ['all', 'unassigned'], true) ? $scope : (string) bookili_id($scope);
-        $statement = $pdo->prepare('SELECT id, name, is_active FROM staff_members WHERE salon_id = :salon ORDER BY is_active DESC, name, id');
+        $statement = $pdo->prepare('SELECT m.id, m.name, m.is_active FROM staff_members m WHERE m.salon_id = :salon ORDER BY ' . BOOKILI_STAFF_ORDER);
         $statement->execute(['salon' => $salonId]);
         $staff = $statement->fetchAll();
         if ($staffScope === 'unassigned') $staffLabel = 'Non attribué';

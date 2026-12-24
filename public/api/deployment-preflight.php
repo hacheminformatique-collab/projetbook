@@ -115,7 +115,8 @@ if ($pdo instanceof PDO) {
         'accounts', 'password_resets', 'registration_rate_limits', 'platform_setup', 'homepage_image',
         'client_profiles', 'client_marketing_preferences', 'client_favorites', 'professional_applications', 'professional_profiles',
         'salons', 'salon_profile_entries', 'salon_photos', 'services', 'salon_hours', 'salon_closures',
-        'staff_members', 'staff_hours', 'staff_absences', 'staff_services', 'salon_clients', 'appointments', 'appointment_private_notes',
+        'staff_members', 'staff_hours', 'staff_absences', 'staff_services', 'salon_clients', 'salon_client_fields', 'salon_client_values',
+        'appointments', 'appointment_private_notes',
         'professional_client_notes', 'appointment_services', 'notification_outbox', 'products', 'stock_movements', 'stock_suppliers',
         'stock_orders', 'stock_order_items', 'stock_order_receipts', 'stock_batches',
         'cash_sales', 'cash_sale_lines', 'cash_tickets', 'cash_ticket_lines', 'gift_cards', 'gift_card_events',
@@ -138,8 +139,12 @@ if ($pdo instanceof PDO) {
 
     $requiredColumns = [
         'accounts' => ['session_version'],
-        'salon_clients' => ['salon_id', 'client_id', 'added_manually', 'merged_into'],
+        'salon_clients' => ['salon_id', 'client_id', 'added_manually', 'merged_into', 'deleted_at'],
+        'salon_client_fields' => ['id', 'salon_id', 'label', 'field_type', 'is_required', 'is_active'],
+        'salon_client_values' => ['salon_id', 'client_id', 'field_id', 'field_value'],
         'staff_services' => ['staff_id', 'service_id'],
+        'services' => ['display_order', 'agenda_color'],
+        'staff_members' => ['display_order', 'agenda_color'],
         'products' => ['category', 'max_stock_quantity', 'supplier_id'],
         'stock_movements' => ['is_count'],
         'appointments' => ['notification_version', 'no_show_at'],

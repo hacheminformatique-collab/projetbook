@@ -169,9 +169,10 @@ vérifie l'envoi simulé des campagnes, la désinscription, les reprises et les
 traitements concurrents. Il nécessite PDO MySQL, PHP cURL et la configuration
 de test ; il modifie les consentements et campagnes de cette base.
 Le test `tests/professional-clients.py` couvre la création sans rendez-vous,
-la recherche, la fusion réversible des doublons, les historiques, les notes
-privées et l’isolation entre salons. `tests/professional-agenda.py` vérifie également
-les options d’affichage de l’agenda.
+la recherche, la fusion réversible des doublons, la corbeille, les champs
+personnalisés, les historiques, les notes privées et l’isolation entre salons.
+`tests/professional-agenda.py` vérifie également les options d’affichage, les
+couleurs, l’ordre des listes et la priorité à disponibilité égale.
 `tests/professional-profile.py` vérifie la soumission et la modération des
 descriptifs d’établissement, la visibilité publique des contenus validés et
 l’isolation entre salons.
@@ -254,15 +255,19 @@ migrations à importer dans phpMyAdmin est :
 `database/migrations/032_stock_batches.sql`, puis
 `database/migrations/033_appointment_no_show.sql`, puis
 `database/migrations/034_client_favorites.sql`, puis
-`database/migrations/035_salon_clients_and_skills.sql`. Les nouvelles
+`database/migrations/035_salon_clients_and_skills.sql`, puis
+`database/migrations/036_client_fields_and_agenda.sql`. Les nouvelles
 installations utilisent directement `database/schema.sql`.
 
-Après sauvegarde, appliquer la 035 sur une base à jour jusqu’à la 034, avant
-de remplacer `dist/`. Suspendre les prises de rendez-vous pendant la mise à jour :
-la migration initialise le fichier de chaque salon à partir de ses rendez-vous.
-Elle ne regroupe aucune fiche et ne restreint aucun collaborateur par défaut.
-Si le contrôle ci-dessous signale des rattachements manquants, relancer la 035
-avant de rouvrir les réservations : elle conserve les fiches et fusions existantes.
+Après sauvegarde, suspendre les prises de rendez-vous pendant la mise à jour.
+La **035** initialise le fichier de chaque salon à partir de ses rendez-vous
+sans fusion ni restriction des collaborateurs. Une fois la base à jour jusqu’à
+la 035, appliquer la **036 uniquement si elle manque**, puis téléverser le
+contenu actualisé de `dist/` (interface et API ensemble). La 036 ajoute la
+corbeille, les champs privés, l’ordre et les couleurs sans activer de réglage
+par défaut. **Ne pas rejouer la 036** : elle ajoute des colonnes et un index.
+Si le contrôle ci-dessous signale des rattachements manquants, seule la 035
+peut être relancée pour les compléter sans modifier les fiches existantes.
 
 Après avoir téléversé `dist/`, exécuter le contrôle structurel avec le même
 PHP CLI 8.1+ que celui configuré pour le site :
@@ -516,8 +521,9 @@ proposés sous forme de boutons radio accessibles et faciles à toucher.
 qui réalisent **toutes** les prestations sélectionnées. Si personne ne peut
 les réaliser ensemble, le client est invité à modifier sa sélection ou à
 réserver séparément, plutôt qu’à changer de date.
-À horaire égal, le premier collaborateur disponible dans l’ordre alphabétique est
-proposé. Son nom apparaît avant confirmation et le choix est revérifié après
+À horaire égal, le premier collaborateur disponible dans l’ordre défini par le
+salon est proposé (ordre alphabétique par défaut). Son nom apparaît avant
+confirmation et le choix est revérifié après
 connexion. Le client peut aussi choisir une personne précise. Si la journée
 est complète, la prochaine disponibilité est proposée jusqu’à J+60, pour les
 mêmes prestations et, le cas échéant, le même collaborateur. Choisir la
@@ -613,6 +619,24 @@ annule le rattachement. Les comptes, les destinataires des notifications,
 les rendez-vous et les données des autres salons ne sont jamais transférés.
 Le taux de retour du rapport de caisse reste calculé par compte distinct.
 
+**Supprimer la fiche** retire le client du fichier, des suggestions de doublons
+et de la recherche dans l’agenda de ce salon uniquement. Séparer d’abord les
+fiches fusionnées. Le compte, les notes, les ventes et les rendez-vous sont
+conservés ; le client peut encore réserver en ligne sans que la fiche soit
+restaurée automatiquement. Utiliser **Annuler la suppression** ou rechercher
+la fiche dans **Clients → Fiches supprimées** et choisir **Restaurer**.
+
+**Clients → Champs personnalisés** (également dans **Réglages → Champs des
+fiches clients**) permet de définir des champs privés de type texte court
+(255 caractères), date ou oui/non. Le nom, la visibilité et le caractère
+obligatoire sont modifiables ; le format reste fixe. Masquer un champ conserve
+ses valeurs. Les fiches rattachées gardent leurs propres valeurs en lecture
+seule jusqu’à leur séparation. Les champs obligatoires s’appliquent à la
+création par le salon, avec ou sans rendez-vous, et à **Enregistrer les champs**
+dans la fiche. Ils ne bloquent ni la note permanente, ni la réservation pour
+une fiche existante, ni la réservation en ligne. Ils ne remplacent pas les
+informations d’identité du compte BOOKILI.
+
 **Périmètre de cette version :**
 - Un agenda par établissement, avec plusieurs rendez-vous simultanés possibles
   si les collaborateurs sont différents. Un rendez-vous historique sans
@@ -658,6 +682,19 @@ Le taux de retour du rapport de caisse reste calculé par compte distinct.
   Les prestations masquées restent indisponibles à la réservation. Une modification
   des compétences n’annule pas les rendez-vous déjà pris. Sur ordinateur, la
   fiche s’ouvre à côté de la liste ; sur mobile, elle s’affiche seule.
+- **Dupliquer** ouvre une copie modifiable et masquée par défaut. Elle n’est
+  créée qu’à l’enregistrement, sans modifier l’original. Pour les collaborateurs
+  ayant une liste de compétences, affecter la nouvelle prestation si nécessaire.
+- **Organiser les prestations** et **Organiser l’équipe** permettent de déplacer
+  chaque ligne avec les flèches puis d’enregistrer l’ordre. Les éléments
+  masqués ou inactifs conservent leur place sans redevenir réservables. Cet
+  ordre s’applique aux listes de l’agenda, à la réservation et à la caisse,
+  pas à l’ordre des prestations déjà enregistrées sur un rendez-vous.
+  Si la liste a changé entre-temps, l’actualiser avant de recommencer.
+- La **couleur dans l’agenda** se règle sur chaque prestation ou collaborateur.
+  La première prestation du rendez-vous est prioritaire, puis la couleur du
+  collaborateur, puis l’affichage BOOKILI. **Automatique** enlève la couleur
+  choisie. Les couleurs ne modifient ni les tarifs ni l’état des paiements.
 - Modifier des horaires ou masquer un salon ne supprime pas ses rendez-vous
   déjà confirmés. Les pauses nouvellement définies ne les annulent pas non plus ;
   les conflits existants restent visibles et doivent être gérés par le salon.
@@ -798,7 +835,8 @@ manuelle des forfaits et règlements, l’export comptable interne et les
 campagnes marketing avec consentement révocable.
 Le schéma MySQL crée les tables `accounts`, `client_profiles`,
 `registration_rate_limits`, `professional_applications`,
-`professional_profiles`, `salons`, `salon_clients`, `services`, `staff_services`, `platform_setup`,
+`professional_profiles`, `salons`, `salon_clients`, `salon_client_fields`, `salon_client_values`,
+`services`, `staff_members`, `staff_services`, `platform_setup`,
 `homepage_image`, `salon_hours`, `salon_closures`, `appointments`, `notification_outbox`,
 `products`, `stock_movements`, `cash_sales` et `cash_sale_lines`.
 Pour une
@@ -836,5 +874,6 @@ base ayant déjà reçu la première version du schéma MySQL, appliquez
 `database/migrations/032_stock_batches.sql` et
 `database/migrations/033_appointment_no_show.sql` et
 `database/migrations/034_client_favorites.sql` et
-`database/migrations/035_salon_clients_and_skills.sql`, dans cet ordre,
+`database/migrations/035_salon_clients_and_skills.sql` et
+`database/migrations/036_client_fields_and_agenda.sql`, dans cet ordre,
 uniquement si ces migrations ne sont pas déjà appliquées.

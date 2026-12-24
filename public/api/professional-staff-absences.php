@@ -97,7 +97,7 @@ try {
     $page = isset($_GET['page']) ? bookili_id($_GET['page']) : 1;
     if ($page > 10000) bookili_json_response(422, ['error' => 'Page invalide.']);
     $statement = $pdo->prepare(
-        'SELECT id, name, is_active FROM staff_members WHERE salon_id = :salon ORDER BY is_active DESC, name, id'
+        'SELECT m.id, m.name, m.is_active FROM staff_members m WHERE m.salon_id = :salon ORDER BY ' . BOOKILI_STAFF_ORDER
     );
     $statement->execute(['salon' => $salon['id']]);
     $staff = $statement->fetchAll();

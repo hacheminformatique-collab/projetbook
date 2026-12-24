@@ -4,6 +4,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 
 const BOOKILI_SERVICE_CATEGORIES = ['coiffeur', 'barbier', 'manucure', 'institut', 'bien-etre', 'maquillage', 'spa', 'massage'];
+const BOOKILI_STAFF_ORDER = 'm.display_order IS NULL, m.display_order, m.is_active DESC, m.name, m.id';
+const BOOKILI_SERVICE_ORDER = 'display_order IS NULL, display_order, is_active DESC, name, id';
+const BOOKILI_SERVICE_SETTINGS_ORDER = 'display_order IS NULL, display_order, id';
 
 function bookili_now(): DateTimeImmutable
 {
@@ -46,6 +49,47 @@ function bookili_own_salon(PDO $pdo, int $accountId, bool $lock = false): array
         throw new RuntimeException('Approved professional salon is missing.');
     }
     return $salon;
+}
+
+function bookili_agenda_color(mixed $value): ?string
+{
+    if ($value === null) return null;
+    if (!is_string($value) || !preg_match('/^#[0-9a-f]{6}$/iD', $value)) {
+        bookili_json_response(422, ['error' => 'Choisissez une couleur valide pour l’agenda.']);
+    }
+    return strtolower($value);
+}
+
+function bookili_reorder_catalog(PDO $pdo, int $accountId, bool $staff, array $data): int
+{
+    $ids = $data['ids'] ?? null;
+    $previous = $data['previousIds'] ?? null;
+    if (!is_array($ids) || !array_is_list($ids) || !$ids || !is_array($previous) || !array_is_list($previous)) {
+        bookili_json_response(422, ['error' => 'Ordre de la liste invalide.']);
+    }
+    $ids = array_map('bookili_id', $ids);
+    $previous = array_map('bookili_id', $previous);
+    $pdo->beginTransaction();
+    $salonId = (int) bookili_own_salon($pdo, $accountId, true)['id'];
+    $statement = $pdo->prepare($staff
+        ? 'SELECT m.id FROM staff_members m WHERE m.salon_id = ? ORDER BY ' . BOOKILI_STAFF_ORDER
+        : 'SELECT id FROM services WHERE salon_id = ? ORDER BY ' . BOOKILI_SERVICE_SETTINGS_ORDER);
+    $statement->execute([$salonId]);
+    $existing = array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
+    if ($previous !== $existing) {
+        $pdo->rollBack();
+        bookili_json_response(409, ['error' => 'La liste a changé. Actualisez-la avant de modifier son ordre.']);
+    }
+    if (count($ids) !== count($existing) || array_diff($existing, $ids)) {
+        $pdo->rollBack();
+        bookili_json_response(422, ['error' => 'Chaque élément de votre établissement doit apparaître une seule fois.']);
+    }
+    $statement = $pdo->prepare($staff
+        ? 'UPDATE staff_members SET display_order = ? WHERE salon_id = ? AND id = ?'
+        : 'UPDATE services SET display_order = ? WHERE salon_id = ? AND id = ?');
+    foreach ($ids as $index => $id) $statement->execute([$index + 1, $salonId, $id]);
+    $pdo->commit();
+    return $salonId;
 }
 
 function bookili_public_salon(PDO $pdo, int $salonId, bool $lock = false): array
@@ -193,7 +237,7 @@ function bookili_schedules(PDO $pdo, array $salonIds, DateTimeImmutable $from, D
     $statement = $pdo->prepare(
         "SELECT m.salon_id, m.id, m.name, h.weekday, h.opens_at, h.closes_at, h.pause_starts_at, h.pause_ends_at
          FROM staff_members m LEFT JOIN staff_hours h ON h.staff_id = m.id
-         WHERE m.salon_id IN ($ids) AND m.is_active = 1 ORDER BY m.name, m.id"
+         WHERE m.salon_id IN ($ids) AND m.is_active = 1 ORDER BY " . BOOKILI_STAFF_ORDER
     );
     $statement->execute($salonIds);
     foreach ($statement as $row) {

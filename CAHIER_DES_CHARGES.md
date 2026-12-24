@@ -12,7 +12,7 @@ maquettes mobiles dans ce lot.
 
 | Captures | Présent dans BOOKILI | Écart ou décision |
 | --- | --- | --- |
-| 2 · Agenda | Grille par collaborateur, calendrier, jour/semaine sur PC, filtres, pauses, absences, création et déplacement. Les préférences restent actives entre rubriques. | Ajouter couleurs et ordre personnalisés ; conserver le jour sur mobile. |
+| 2 · Agenda | Grille par collaborateur, ordre et couleurs personnalisables, calendrier, jour/semaine sur PC, filtres, pauses, absences, création et déplacement. Les préférences restent actives entre rubriques. | Conserver la vue jour sur mobile. |
 | 3–4 · Encaissement | Menu latéral groupé, ticket produits/prestations, reprise du panier local, tickets en attente, encaissement depuis le RDV. | Permettre d’ajouter un produit au RDV sans modifier ses prestations. Étudier rattachement client et montant libre. |
 | 5–7 · Transactions | Journal, règlements, fond de caisse, dépôts, retraits et remises en banque. | Comparer le comptage réel au solde attendu et clôturer une session. |
 | 8 · Échéances | Enregistrement des règlements déjà reçus. | Gérer les échéances, paiements partiels, soldes, impayés et exports sans débit bancaire. |
@@ -22,10 +22,10 @@ maquettes mobiles dans ce lot.
 | 20–23 + PDF · Pilotage | Statistiques par période et équipe, panier moyen, taux de retour et ventes par catégorie. | Voir les critères du tableau de bord ci-dessous. |
 | 24–28 · Cartes et cures | Cartes émises et expirées, soldes et export. | Isoler l’historique des utilisations et ses exports ; ajouter cures émises, consommées et expirées. |
 | 29–32 · Stocks | Seuils, catégories, fournisseurs, commandes et réceptions, mouvements, comptages individuels et en masse. | Distinguer valorisation d’achat et de vente ; ajouter une vue consolidée des inventaires et de leurs écarts. |
-| 33–35 · Clients | Création avec ou sans RDV, recherche, notes, historique, fusion réversible des doublons par salon, RDV depuis la fiche et accès direct sur mobile. | Suppression locale et restauration de fiches. |
+| 33–35 · Clients | Création avec ou sans RDV, recherche, notes, historique, fusion réversible par salon, corbeille avec recherche et restauration, RDV depuis la fiche et accès direct sur mobile. | Séparer les fiches fusionnées avant suppression. Aucun RDV annulé ni compte supprimé. |
 | 36–40 · Avis | La modération existante porte sur le contenu du salon, pas les avis. | Dépôt, modération, motifs de refus, réponse et statistiques par prestation et collaborateur. |
 | 41–46 · Analyse clients | Dépenses et fréquence individuelles sur les visites avec vente. | Classements par période, distinction prestation/revente, nouveaux clients par origine et répartition géographique. |
-| 47–49 · Agenda | Catalogue, collaborateurs, compétences par prestation, horaires, visibilité des informations du RDV et bouton d’ajout. | Ordre, duplication, couleurs, aperçu et historique des changements de tarifs en masse. |
+| 47–49 · Agenda | Catalogue, collaborateurs, compétences, horaires, ordre et couleurs de l’équipe et des prestations, duplication de prestation, visibilité et aperçu du RDV, bouton d’ajout. | Réordonner les informations dans les blocs de RDV ; prévoir aperçu et historique des changements de tarifs en masse. |
 | 50–51 · Catalogue | Gestion des produits et des prestations. | Contenus de marque uniquement après accord des partenaires ; ne pas importer les médias des références. |
 | 52–56 · Paramètres caisse | Cartes en salon et modes de règlement prédéfinis. | Remises en DA ou %, fidélité, forfaits, cures et modes personnalisés. L’achat en ligne reste en attente. |
 | 57–60 · Établissement | Coordonnées, visibilité, message, descriptif, galerie modérée et couverture. | Lien CGV, recadrage et téléchargement ; localisation sur carte à cadrer. |
@@ -36,7 +36,7 @@ maquettes mobiles dans ce lot.
 | 72 · RDV annulés | Annulation et historique client. | Journal des RDV annulés sur 30 jours et reprise avec nouveau contrôle des disponibilités. Le journal des ventes annulées ne le remplace pas. |
 | 73–78 · RDV | Non-présentations et taux de retour, filtre par équipe, statistiques accessibles sur PC et mobile. | Distinguer origine en ligne/en salon, nouveaux clients, tranches horaires et détail des absences par prestation et collaborateur. |
 | 79–81 · Occupation | Disponibilités et horaires connus. | Grille jour/heure et taux par prestation et collaborateur ; définir le temps disponible hors pauses, fermetures et absences. |
-| 82 · Fiches | Coordonnées, notes privées, dépenses et fréquence. | Champs configurables, visibilité et caractère obligatoire à définir selon la finalité. |
+| 82 · Fiches | Coordonnées, notes privées, dépenses et fréquence. Champs privés du salon (texte, date, oui/non), visibilité et saisie obligatoire configurables. | Les champs du salon ne changent pas les données d’identité obligatoires du compte client. |
 | 83–84 · Accueil | Recherche centrée « Salon ou prestation » puis « Ville en Algérie », couverture pleine hauteur, en-tête transparent puis clair, FAQ en dessous. | Conserver le rose BOOKILI et les raccourcis métiers sous la recherche plutôt que dupliquer le menu. Pas de bouton « Offrir » actif. |
 | 85–87 · Annuaire | Cartes avec ou sans image, prochain créneau, favoris, commune et wilaya, tri, catégorie, retour aux filtres, page, position et focus du salon. | Les deux ou quatre formulaires des captures 86–87 ne sont pas reproduits sur la version locale. Vérifier sur l’hébergement qu’une seule barre reste affichée après plusieurs recherches identiques. |
 
@@ -54,7 +54,7 @@ règles de calcul pour BOOKILI.
 
 1. Comparaison des références reçues : synthèse ci-dessus ; fidélité sur appareils réels à confirmer.
 2. Ergonomie : navigation, panier, recherche, progression, nouvelle réservation depuis l’historique, disponibilités, favoris et raccourcis de l’agenda intégrés. Restent les alertes métier (stock faible, impayés, notifications).
-3. Agenda et fichier clients : création sans RDV, réservation depuis la fiche, fusion locale réversible et compétences intégrées. Restent notamment restauration, champs personnalisés, avis, couleurs, ordre et liste d’attente.
+3. Agenda et fichier clients : création sans RDV, réservation depuis la fiche, fusion et suppression réversibles, champs privés, compétences, ordre, couleurs et duplication intégrés. Restent notamment les avis et leur modération, l’analyse clients, les changements de tarifs en masse avec historique et la liste d’attente.
 4. Caisse : ventes mixtes liées aux RDV, échéances, remises, fidélité, forfaits et justificatifs adaptés à l’Algérie.
 5. Statistiques et réglages : indicateurs du PDF, occupation et paramètres de réservation.
 6. Administration : accès employés, notifications, consultation des paiements et factures côté professionnel, règles d’abonnement avant automatisation.
@@ -177,6 +177,18 @@ Les collaborateurs réalisent toutes les prestations par défaut. Si le salon
 définit des compétences, une réservation combinée exige une même personne
 pour toutes les prestations. Cette règle s’applique aux suggestions, aux
 créations et aux déplacements, sans annuler les rendez-vous existants.
+
+La migration `036_client_fields_and_agenda.sql` s’applique une seule fois
+après la 035. La corbeille et les champs supplémentaires sont propres au
+salon. Restaurer une fiche rend ses données accessibles ; masquer un champ
+ne supprime pas les valeurs saisies. Aucune saisie supplémentaire n’est
+demandée au client en ligne.
+
+Dans les réglages, le salon choisit l’ordre et les couleurs des collaborateurs
+et prestations. À disponibilité égale, l’ordre de l’équipe départage les
+collaborateurs. La couleur de la première prestation prime sur celle du
+collaborateur. Une duplication prépare une nouvelle prestation masquée par
+défaut et exige un enregistrement explicite, sans modifier l’original.
 
 ## Paiements à garder en attente
 

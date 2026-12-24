@@ -11,7 +11,7 @@ function bookili_duplicate_candidates(PDO $pdo, int $salonId, ?array $ids = null
          FROM salon_clients sc
          INNER JOIN client_profiles c ON c.account_id = sc.client_id
          INNER JOIN accounts a ON a.id = sc.client_id AND a.role = 'client' AND a.status = 'active'
-         WHERE sc.salon_id = ? AND sc.merged_into IS NULL
+         WHERE sc.salon_id = ? AND sc.merged_into IS NULL AND sc.deleted_at IS NULL
            AND (sc.added_manually = 1 OR EXISTS (
                 SELECT 1 FROM appointments b WHERE b.salon_id = sc.salon_id AND b.client_id = sc.client_id AND b.status = 'confirmed'
            ) OR EXISTS (SELECT 1 FROM salon_clients child WHERE child.salon_id = sc.salon_id AND child.merged_into = sc.client_id))"
@@ -84,7 +84,7 @@ function bookili_change_merge(PDO $pdo, int $salonId, int $primary, int $source,
 function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientId, int $historyPage): never
 {
     $statement = $pdo->prepare(
-        'SELECT c.account_id AS id, c.first_name, c.last_name, c.phone_number, c.date_of_birth, a.email
+        'SELECT c.account_id AS id, c.first_name, c.last_name, c.phone_number, c.date_of_birth, a.email, sc.deleted_at
          FROM salon_clients sc INNER JOIN client_profiles c ON c.account_id = COALESCE(sc.merged_into, sc.client_id)
          INNER JOIN accounts a ON a.id = c.account_id AND a.role = \'client\'
          WHERE sc.client_id = :client AND sc.salon_id = :salon'
@@ -92,6 +92,12 @@ function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientI
     $statement->execute(['client' => $clientId, 'salon' => $salonId]);
     $client = $statement->fetch();
     if (!$client) bookili_json_response(404, ['error' => 'Client introuvable dans votre établissement.']);
+    if ($client['deleted_at'] !== null) {
+        bookili_json_response(410, [
+            'code' => 'client_archived',
+            'error' => 'Fiche supprimée de votre fichier clients. Restaurez-la dans Clients → Fiches supprimées pour consulter son historique.',
+        ]);
+    }
     $clientId = (int) $client['id'];
     $statement = $pdo->prepare(
         "SELECT sc.client_id AS id, c.first_name, c.last_name, c.phone_number, a.email, n.note AS private_note
@@ -103,6 +109,20 @@ function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientI
     $statement->execute([$salonId, $clientId]);
     $linked = $statement->fetchAll();
     $ids = implode(',', [$clientId, ...array_map('intval', array_column($linked, 'id'))]);
+    $fields = bookili_client_fields($pdo, $salonId);
+    $values = [];
+    if ($fields) {
+        $statement = $pdo->prepare(
+            "SELECT v.client_id, v.field_id, v.field_value FROM salon_client_values v
+             INNER JOIN salon_client_fields f ON f.salon_id = v.salon_id AND f.id = v.field_id AND f.is_active = 1
+             WHERE v.salon_id = ? AND v.client_id IN ($ids)"
+        );
+        $statement->execute([$salonId]);
+        foreach ($statement as $value) $values[$value['client_id']][$value['field_id']] = $value['field_value'];
+    }
+    $client['customFields'] = (object) ($values[$clientId] ?? []);
+    foreach ($linked as &$source) $source['customFields'] = (object) ($values[$source['id']] ?? []);
+    unset($source);
 
     $now = bookili_now()->format('Y-m-d H:i:s');
     $statement = $pdo->prepare(
@@ -175,6 +195,7 @@ function bookili_professional_client_detail(PDO $pdo, int $salonId, int $clientI
     bookili_json_response(200, [
         'client' => $client,
         'linkedClients' => $linked,
+        'fields' => $fields,
         'appointments' => array_slice($appointments, 0, 50),
         'historyPage' => $historyPage,
         'hasMoreHistory' => count($appointments) > 50,
@@ -191,22 +212,21 @@ try {
     $salonId = (int) $salon['id'];
 
     if ($method === 'POST') {
-        if (($data['action'] ?? '') === 'create') {
+        $action = $data['action'] ?? '';
+        if ($action === 'create') {
             $client = bookili_new_client_fields($data['newClient'] ?? null);
             bookili_rate_limit($pdo, 'salon-client-create', 60);
             $pdo->beginTransaction();
             bookili_own_salon($pdo, (int) $account['id'], true);
-            $id = bookili_create_client($pdo, $client);
-            $pdo->prepare('INSERT INTO salon_clients (salon_id, client_id, added_manually) VALUES (?, ?, 1)')
-                ->execute([$salonId, $id]);
+            $id = bookili_create_client($pdo, $salonId, $client, true);
             $pdo->commit();
             bookili_json_response(201, ['clientId' => $id, 'message' => 'Fiche créée sans rendez-vous.']);
         }
-        if (in_array($data['action'] ?? '', ['merge', 'unmerge'], true)) {
+        if (in_array($action, ['merge', 'unmerge'], true)) {
             $primary = bookili_id($data['clientId'] ?? null);
             $source = bookili_id($data['sourceId'] ?? null);
             if ($primary === $source) bookili_json_response(422, ['error' => 'Sélectionnez deux fiches différentes.']);
-            $merge = $data['action'] === 'merge';
+            $merge = $action === 'merge';
             bookili_rate_limit($pdo, 'salon-client-merge', 120);
             $pdo->beginTransaction();
             bookili_own_salon($pdo, (int) $account['id'], true);
@@ -214,26 +234,51 @@ try {
             $pdo->commit();
             bookili_json_response(200, ['message' => $merge ? 'Fiches fusionnées pour votre établissement.' : 'Les deux fiches sont de nouveau séparées.']);
         }
-        if (($data['action'] ?? '') !== 'save_note') {
+        if (!in_array($action, ['save_note', 'save_fields', 'delete', 'restore'], true)) {
             bookili_json_response(422, ['error' => 'Action de fiche client invalide.']);
         }
         $clientId = bookili_id($data['clientId'] ?? null);
         $note = $data['note'] ?? null;
-        if (!is_string($note) || strlen($note) > 4000 || str_contains($note, "\0")) {
+        if ($action === 'save_note' && (!is_string($note) || strlen($note) > 4000 || str_contains($note, "\0"))) {
             bookili_json_response(422, ['error' => 'La note client doit contenir au maximum 4 000 octets.']);
         }
-        bookili_rate_limit($pdo, 'professional-client-notes', 120);
+        bookili_rate_limit($pdo, $action === 'save_note' ? 'professional-client-notes' : 'salon-client-' . $action, 120);
         $pdo->beginTransaction();
         bookili_own_salon($pdo, (int) $account['id'], true);
         $statement = $pdo->prepare(
-            'SELECT client_id FROM salon_clients WHERE salon_id = :salon AND client_id = :client AND merged_into IS NULL FOR UPDATE'
+            'SELECT deleted_at FROM salon_clients WHERE salon_id = :salon AND client_id = :client AND merged_into IS NULL FOR UPDATE'
         );
         $statement->execute(['salon' => $salonId, 'client' => $clientId]);
-        if (!$statement->fetchColumn()) {
+        $member = $statement->fetch();
+        if (!$member || ($member['deleted_at'] !== null) !== ($action === 'restore')) {
             $pdo->rollBack();
             bookili_json_response(404, ['error' => 'Client introuvable dans votre établissement.']);
         }
         $updatedAt = bookili_now()->format('Y-m-d H:i:s');
+        if ($action === 'delete') {
+            $statement = $pdo->prepare('SELECT 1 FROM salon_clients WHERE salon_id = ? AND merged_into = ? LIMIT 1');
+            $statement->execute([$salonId, $clientId]);
+            if ($statement->fetchColumn()) {
+                $pdo->rollBack();
+                bookili_json_response(409, ['error' => 'Séparez d’abord les fiches rattachées à ce client.']);
+            }
+            $pdo->prepare('UPDATE salon_clients SET deleted_at = ? WHERE salon_id = ? AND client_id = ?')
+                ->execute([$updatedAt, $salonId, $clientId]);
+            $pdo->commit();
+            bookili_json_response(200, ['message' => 'Fiche déplacée dans les fiches supprimées. Les rendez-vous sont conservés.']);
+        }
+        if ($action === 'restore') {
+            // Explicitly add the client back even if the last confirmed booking was cancelled meanwhile.
+            $pdo->prepare('UPDATE salon_clients SET deleted_at = NULL, added_manually = 1 WHERE salon_id = ? AND client_id = ?')
+                ->execute([$salonId, $clientId]);
+            $pdo->commit();
+            bookili_json_response(200, ['message' => 'Fiche restaurée dans votre fichier clients.']);
+        }
+        if ($action === 'save_fields') {
+            bookili_save_client_values($pdo, $salonId, $clientId, $data['customFields'] ?? null);
+            $pdo->commit();
+            bookili_json_response(200, ['message' => 'Champs personnalisés enregistrés.']);
+        }
         $pdo->prepare(
             'INSERT INTO professional_client_notes (salon_id, client_id, note, updated_at)
              VALUES (:salon, :client, :note, :updated)
@@ -259,10 +304,14 @@ try {
     if (strlen($query) > 120 || ($query !== '' && strlen($query) < 2) || $page > 10000) {
         bookili_json_response(422, ['error' => 'Recherche invalide ou trop courte. Saisissez au moins 2 caractères.']);
     }
-    if (($_GET['view'] ?? '') === 'duplicates') {
+    $view = $_GET['view'] ?? 'directory';
+    if ($view === 'duplicates') {
         bookili_json_response(200, bookili_duplicate_pairs($pdo, $salonId, $page));
     }
-    bookili_json_response(200, bookili_salon_client_list($pdo, $salonId, $query, $page));
+    if (!in_array($view, ['directory', 'deleted'], true)) {
+        bookili_json_response(422, ['error' => 'Vue du fichier clients invalide.']);
+    }
+    bookili_json_response(200, bookili_salon_client_list($pdo, $salonId, $query, $page, $view));
 } catch (Throwable $error) {
     if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
     bookili_database_error($error);

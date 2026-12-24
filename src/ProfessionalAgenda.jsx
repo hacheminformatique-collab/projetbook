@@ -4,6 +4,8 @@ import { algerianDate, apiRequest, appointmentDate, priceLabel } from "./api-cli
 import { currentTimePosition } from "./lib/agenda-time.js";
 import { validAppointmentPrice, validAppointmentServiceDetails, validAppointmentVersion } from "./lib/appointment-services.js";
 import { ClientFields, ClientProfile, emptyClient } from "./ProfessionalClients.jsx";
+import { useClientDraft, useClientFields } from "./ClientCustomFields.jsx";
+import { ColorMark } from "./AgendaCatalogControls.jsx";
 
 function StaffOptions({ members }) {
   return members.map((item) => <option key={item.id} value={item.id} disabled={item.is_absent || item.is_qualified === false}>
@@ -49,7 +51,7 @@ function TimeSlotPicker({ slots, time, onChange, disabled }) {
   </fieldset>;
 }
 
-function AppointmentDetail({ appointment, agenda, csrfToken, onClose, onChanged, onCheckout, onViewSale, destination }) {
+function AppointmentDetail({ appointment, agenda, csrfToken, clientEditor, onClose, onChanged, onCheckout, onViewSale, destination }) {
   const duration = (new Date(appointment.ends_at.replace(" ", "T") + "+01:00") - new Date(appointment.starts_at.replace(" ", "T") + "+01:00")) / 60000;
   const hasDetails = validAppointmentServiceDetails(appointment, duration, appointment.services?.length);
   const appointmentPrice = validAppointmentPrice(appointment.price_dzd) ? priceLabel(appointment.price_dzd) : "Tarif indisponible";
@@ -217,13 +219,14 @@ function AppointmentDetail({ appointment, agenda, csrfToken, onClose, onChanged,
         <h2 id="agenda-detail-title" className={showClient ? "visually-hidden" : undefined}>{showClient ? "Fiche client" : "Fiche rendez-vous"}</h2>
         {showClient
           ? <button key="back" ref={clientBackRef} type="button" className="admin-nav-link" onClick={() => {
+              if (!clientEditor.canLeave()) return;
               returningFromClient.current = true;
               setShowClient(false);
             }}>‹ Retour au rendez-vous</button>
           : <button key="close" ref={closeRef} type="button" className="admin-nav-link" onClick={onClose}>Fermer</button>}
       </header>
       {showClient && <div className="agenda-client-info">
-        <ClientProfile key={appointment.client_id} clientId={appointment.client_id} csrfToken={csrfToken} />
+        <ClientProfile key={appointment.client_id} clientId={appointment.client_id} csrfToken={csrfToken} clientEditor={clientEditor} />
       </div>}
       <div hidden={showClient}>
       <p><strong>{appointment.service_name}</strong><br />{appointmentDate(appointment.starts_at)} · {appointmentPrice}<br />
@@ -278,7 +281,7 @@ function AppointmentDetail({ appointment, agenda, csrfToken, onClose, onChanged,
         <fieldset className="agenda-service-picker"><legend>Prestations</legend>
           {agenda.services.map((item) => <label key={item.id}><input type="checkbox" checked={serviceIds.includes(String(item.id))}
             onChange={(event) => { setSuggestedTime(""); setServiceIds((ids) => event.target.checked ? [...ids, String(item.id)] : ids.filter((id) => id !== String(item.id))); }} />
-            {item.name} · {item.duration_minutes} min · {priceLabel(item.price_dzd)}</label>)}
+            <span><ColorMark color={item.agenda_color} />{item.name} · {item.duration_minutes} min · {priceLabel(item.price_dzd)}</span></label>)}
         </fieldset>
         {service && <p><strong>Total : {service.duration_minutes} min · {priceLabel(service.price_dzd)}</strong></p>}
         {activeStaff.length > 0 && <label>Collaborateur<select value={staffId} required onChange={(event) => { setSuggestedTime(""); setStaffId(event.target.value); }}>
@@ -298,12 +301,13 @@ function AppointmentDetail({ appointment, agenda, csrfToken, onClose, onChanged,
   </div>;
 }
 
-function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
+function AppointmentCreate({ agenda, csrfToken, clientEditor, initial, onClose, onCreated }) {
   const [query, setQuery] = useState("");
   const [clients, setClients] = useState(null);
   const [client, setClient] = useState(initial?.client ?? null);
   const [newClient, setNewClient] = useState(!!initial?.newClient);
   const [clientForm, setClientForm] = useState(emptyClient);
+  const config = useClientFields(newClient);
   const [serviceIds, setServiceIds] = useState([]);
   const [staffId, setStaffId] = useState(initial?.staffId && agenda.staff.some((item) => String(item.id) === String(initial.staffId)) ? String(initial.staffId) : "");
   const [staffOptions, setStaffOptions] = useState([]);
@@ -314,6 +318,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const closeRef = useRef(null);
+  useClientDraft(clientEditor, newClient && Object.values(clientForm).some(Boolean), busy);
   const activeStaff = agenda.staff.filter((item) => Number(item.is_active));
   const selectedServices = serviceIds.map((id) => agenda.services.find((item) => String(item.id) === id)).filter(Boolean);
   const total = {
@@ -327,7 +332,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
     const previous = document.activeElement;
     closeRef.current?.focus();
     const onKey = (event) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") closeRef.current?.click();
       if (event.key !== "Tab") return;
       const dialog = closeRef.current?.closest("[role=dialog]");
       const focusable = dialog?.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]');
@@ -377,6 +382,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
 
   async function submit(event) {
     event.preventDefault();
+    if (busy || (newClient && !config.fields)) return;
     if (!client && !newClient) { setError("Recherchez et sélectionnez un client, ou créez sa fiche."); return; }
     if (serviceIds.length === 0 || selectedServices.length !== serviceIds.length) { setError("Choisissez au moins une prestation."); return; }
     if (!time || !slots.includes(time)) { setError("Choisissez un créneau disponible."); return; }
@@ -401,7 +407,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
     <section className="agenda-detail agenda-create" role="dialog" aria-modal="true" aria-labelledby="agenda-create-title">
       <header className="agenda-detail-header">
         <h2 id="agenda-create-title">Nouveau rendez-vous</h2>
-        <button ref={closeRef} type="button" className="admin-nav-link" onClick={onClose}>Fermer</button>
+        <button ref={closeRef} type="button" className="admin-nav-link" disabled={busy} onClick={() => { if (clientEditor.canLeave()) onClose(); }}>Fermer</button>
       </header>
       {error && <p className="form-message form-error" role="alert">{error}</p>}
       {!client && !newClient && <>
@@ -422,8 +428,13 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
       {newClient && <section className="agenda-new-client">
         <h3>Inscription d’un nouveau client</h3>
         <p className="field-hint">La fiche sera créée à la confirmation du rendez-vous. Le client pourra définir son mot de passe via « Mot de passe oublié ».</p>
-        <ClientFields value={clientForm} onChange={setClientForm} />
-        <button className="admin-nav-link" type="button" onClick={() => { setNewClient(false); setError(""); }}>Retour à la recherche</button>
+        <ClientFields value={clientForm} onChange={setClientForm} config={config} />
+        <button className="admin-nav-link" type="button" disabled={busy} onClick={() => {
+          if (!clientEditor.canLeave()) return;
+          setClientForm(emptyClient);
+          setNewClient(false);
+          setError("");
+        }}>Retour à la recherche</button>
       </section>}
       {client && <div className="agenda-client-selected">
         <strong>{client.first_name} {client.last_name}</strong><span>{client.phone_number} · {client.email}</span>
@@ -437,7 +448,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
               if (event.target.checked && serviceIds.length >= 6) { setError("Vous pouvez ajouter jusqu’à 6 prestations."); return; }
               setServiceIds((ids) => event.target.checked ? [...ids, String(item.id)] : ids.filter((id) => id !== String(item.id)));
             }} />
-            {item.name} · {item.duration_minutes} min · {priceLabel(item.price_dzd)}</label>)}
+            <span><ColorMark color={item.agenda_color} />{item.name} · {item.duration_minutes} min · {priceLabel(item.price_dzd)}</span></label>)}
         </fieldset>
         {serviceIds.length > 0 && <p><strong>Total : {total.duration} min · {priceLabel(total.price)}</strong></p>}
         {activeStaff.length > 0 && <label>Collaborateur<select required value={staffId} onChange={(event) => { setStaffId(event.target.value); setError(""); }}>
@@ -457,7 +468,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
           onChange={(slot) => { setTime(slot); setError(""); }}
           disabled={busy || loadingSlots || serviceIds.length === 0 || (activeStaff.length > 0 && !staffId)}
         />
-        <button className="auth-submit" type="submit" disabled={busy || (!client && !newClient) || serviceIds.length === 0 || !time}>
+        <button className="auth-submit" type="submit" disabled={busy || (newClient && !config.fields) || serviceIds.length === 0 || !time}>
           {busy ? "Création en cours…" : "Confirmer le rendez-vous"}
         </button>
       </>}
@@ -466,7 +477,7 @@ function AppointmentCreate({ agenda, csrfToken, initial, onClose, onCreated }) {
   </div>;
 }
 
-export default function ProfessionalAgenda({ csrfToken, date, setDate, createSlot, setCreateSlot, preferences, onPreferences, filtersTarget, onCheckout, onViewSale }) {
+export default function ProfessionalAgenda({ csrfToken, clientEditor, date, setDate, createSlot, setCreateSlot, preferences, onPreferences, filtersTarget, onCheckout, onViewSale }) {
   const [response, setResponse] = useState(null);
   const { view, scale, fullDay, hiddenStaff, mobileStaff } = preferences;
   const [now, setNow] = useState(() => new Date());
@@ -551,7 +562,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, createSlo
           const ids = mobileStaffIds === "all" ? people.map((person) => String(person.id)) : mobileStaffIds;
           onPreferences({ mobileStaff: checked ? [...ids, id] : ids.filter((value) => value !== id) });
         } else onPreferences({ hiddenStaff: checked ? hiddenStaff.filter((value) => value !== id) : [...hiddenStaff, id] });
-      }} /> {member.name}{member.id && !Number(member.is_active) ? " (inactif)" : ""}
+      }} /> <span><ColorMark color={member.agenda_color} />{member.name}{member.id && !Number(member.is_active) ? " (inactif)" : ""}</span>
     </label>)}
   </fieldset>;
   function navigateDate(value) {
@@ -586,6 +597,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, createSlo
         <label>Date de l’agenda<input aria-label="Date de l’agenda" type="date" value={date} onChange={(event) => { if (event.target.value) navigateDate(event.target.value); }} /></label>
         {mobile && days && <button ref={teamTrigger} type="button" className="admin-nav-link agenda-team-trigger" aria-haspopup="dialog"
           aria-label="Filtrer les collaborateurs" onClick={() => teamDialog.current.showModal()}>
+          {visible.length === 1 && <ColorMark color={visible[0].agenda_color} />}
           {visible.length === 1 ? visible[0].name : visible.length === people.length ? "Toute l’équipe"
             : visible.length ? `${visible.length} collaborateurs` : "Aucun collaborateur"}
         </button>}
@@ -638,7 +650,7 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, createSlo
         <div className="agenda-corner">Heure</div>
         {columns.map(({ day, member }) => <div className="agenda-column-title" key={`${day.date}:${member.id}`}>
           {effectiveView === "week" && <button type="button" onClick={() => { navigateDate(day.date); onPreferences({ view: "day" }); }}>{shortDay.format(utcDate(day.date))}</button>}
-          {member.name}{day.closed && <small> · Fermé</small>}
+          <ColorMark color={member.agenda_color} />{member.name}{day.closed && <small> · Fermé</small>}
           {member.id && day.staffAbsences?.find((absence) => Number(absence.staff_id) === Number(member.id)) && <small> · Absent</small>}
         </div>)}
         <div className="agenda-times">{rows.map((row) => <div key={row}>{(row - start) % scale === 0 && <span className="agenda-time-label">{timeLabel(row)}</span>}</div>)}</div>
@@ -721,12 +733,15 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, createSlo
             {bookings.map((item) => {
               const [from, to] = bounds(item, day.date);
               const draggable = startsInFuture(item, now) && !item.cash_sale_id;
+              const color = item.service_color ?? member.agenda_color;
               const label = [
                 `${item.starts_at.slice(11, 16)}–${item.ends_at.slice(11, 16)}`,
                 `${item.first_name} ${item.last_name}`,
                 item.service_name,
               ].join(" · ");
-              return <button type="button" key={item.id} className={`agenda-booking${!mobile && item.cash_sale_id ? " agenda-booking-paid" : ""}`} title={`${label}${item.cash_sale_id ? " · Encaissé" : ""}`} draggable={draggable} style={{ top: `${(from - start) * unit}px`, height: `${(to - from) * unit}px`, paddingBlock: (to - from) * unit < 17 ? 0 : undefined }}
+              return <button type="button" key={item.id} className={`agenda-booking${!mobile && item.cash_sale_id ? " agenda-booking-paid" : ""}${color ? " agenda-booking-colored" : ""}`}
+                title={`${label}${item.cash_sale_id ? " · Encaissé" : ""}`} draggable={draggable}
+                style={{ "--agenda-color": color, top: `${(from - start) * unit}px`, height: `${(to - from) * unit}px`, paddingBlock: (to - from) * unit < 17 ? 0 : undefined }}
                 onDragStart={draggable ? (event) => {
                   event.dataTransfer.effectAllowed = "move";
                   event.dataTransfer.setData("application/x-bookili-appointment", String(item.id));
@@ -750,12 +765,12 @@ export default function ProfessionalAgenda({ csrfToken, date, setDate, createSlo
       </div>
     </div>}
     {mobile && shortcuts}
-    {createSlot && days && <AppointmentCreate key={`${createSlot.date}:${createSlot.time || "new"}:${createSlot.staffId || ""}`} agenda={days.find((day) => day.date === createSlot.date) || days[0]} csrfToken={csrfToken} initial={createSlot} onClose={closeCreate} onCreated={(message, nextDate) => {
+    {createSlot && days && <AppointmentCreate key={`${createSlot.date}:${createSlot.time || "new"}:${createSlot.staffId || ""}`} agenda={days.find((day) => day.date === createSlot.date) || days[0]} csrfToken={csrfToken} clientEditor={clientEditor} initial={createSlot} onClose={closeCreate} onCreated={(message, nextDate) => {
       setCreateSlot(null);
       setNotice(message);
       if (nextDate !== date) setDate(nextDate);
       else setRevision((value) => value + 1);
     }} />}
-    {selected && selectedDay && <AppointmentDetail key={selected.appointment.id} {...selected} agenda={selectedDay} csrfToken={csrfToken} onClose={closeDetail} onChanged={changed} onCheckout={onCheckout} onViewSale={onViewSale} />}
+    {selected && selectedDay && <AppointmentDetail key={selected.appointment.id} {...selected} agenda={selectedDay} csrfToken={csrfToken} clientEditor={clientEditor} onClose={closeDetail} onChanged={changed} onCheckout={onCheckout} onViewSale={onViewSale} />}
   </div>;
 }

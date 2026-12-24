@@ -15,7 +15,7 @@ try {
             bookili_json_response(422, ['error' => 'Saisissez au moins 2 caractères pour rechercher un client.']);
         }
         bookili_rate_limit($pdo, 'professional-client-search', 120);
-        bookili_json_response(200, bookili_salon_client_list($pdo, (int) $salon['id'], $query, 1, true));
+        bookili_json_response(200, bookili_salon_client_list($pdo, (int) $salon['id'], $query, 1, 'agenda'));
     }
     if ($method === 'POST') {
         $appointmentId = bookili_id($data['appointmentId'] ?? null);
@@ -52,7 +52,7 @@ try {
              INNER JOIN salon_clients sc ON sc.salon_id = b.salon_id AND sc.client_id = b.client_id
              INNER JOIN salon_clients current_client ON current_client.salon_id = sc.salon_id AND current_client.client_id = :client
              WHERE b.salon_id = :salon AND COALESCE(sc.merged_into, sc.client_id) = COALESCE(current_client.merged_into, current_client.client_id) AND b.id <> :id
-               AND b.status = 'confirmed' AND b.ends_at <= :now AND n.note <> ''
+               AND sc.deleted_at IS NULL AND b.status = 'confirmed' AND b.ends_at <= :now AND n.note <> ''
              ORDER BY b.starts_at DESC, b.id DESC LIMIT 10"
         );
         $statement->execute([
@@ -66,8 +66,9 @@ try {
     $statement = $pdo->prepare(
         'SELECT b.id, b.client_id, b.service_id, b.staff_id, b.service_name, b.price_dzd, b.status, b.notification_version AS version, cs.id AS cash_sale_id, cs.voided_at,
                 b.starts_at, b.ends_at, c.first_name, c.last_name, c.phone_number, c.date_of_birth,
-                a.email, COALESCE(n.note, \'\') AS private_note
+                a.email, COALESCE(n.note, \'\') AS private_note, s.agenda_color AS service_color
          FROM appointments b
+         LEFT JOIN services s ON s.id = b.service_id AND s.salon_id = b.salon_id
          INNER JOIN client_profiles c ON c.account_id = b.client_id
          INNER JOIN accounts a ON a.id = b.client_id
          LEFT JOIN appointment_private_notes n ON n.appointment_id = b.id
@@ -106,9 +107,9 @@ try {
         unset($appointment);
     }
     $statement = $pdo->prepare(
-        'SELECT m.id, m.name, m.is_active, h.opens_at, h.closes_at, h.pause_starts_at, h.pause_ends_at
+        'SELECT m.id, m.name, m.is_active, m.agenda_color, h.opens_at, h.closes_at, h.pause_starts_at, h.pause_ends_at
          FROM staff_members m LEFT JOIN staff_hours h ON h.staff_id = m.id AND h.weekday = :weekday
-         WHERE m.salon_id = :salon ORDER BY m.is_active DESC, m.name, m.id'
+         WHERE m.salon_id = :salon ORDER BY ' . BOOKILI_STAFF_ORDER
     );
     $statement->execute(['salon' => $salon['id'], 'weekday' => (int) $day->format('N')]);
     $staff = $statement->fetchAll();
@@ -133,7 +134,7 @@ try {
     $statement = $pdo->prepare('SELECT 1 FROM salon_closures WHERE salon_id = :salon AND closure_date = :day');
     $statement->execute(['salon' => $salon['id'], 'day' => $day->format('Y-m-d')]);
     $closed = (bool) $statement->fetchColumn();
-    $statement = $pdo->prepare('SELECT id, name, duration_minutes, price_dzd FROM services WHERE salon_id = :salon AND is_active = 1 ORDER BY name, id');
+    $statement = $pdo->prepare('SELECT id, name, duration_minutes, price_dzd, agenda_color FROM services WHERE salon_id = :salon AND is_active = 1 ORDER BY ' . BOOKILI_SERVICE_ORDER);
     $statement->execute(['salon' => $salon['id']]);
     $services = $statement->fetchAll();
     $statement = $pdo->prepare(

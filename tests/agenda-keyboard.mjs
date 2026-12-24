@@ -57,6 +57,13 @@ async function waitFor(expression) {
   }
   throw new Error(`Not found: ${expression}`);
 }
+function setInput(selector, value) {
+  return evaluate(`(() => {
+    const input = document.querySelector(${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value").set.call(input, ${JSON.stringify(value)});
+    input.dispatchEvent(new Event(input.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+  })()`);
+}
 async function key(value) {
   const windowsVirtualKeyCode = { Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 }[value];
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: value, code: value, windowsVirtualKeyCode });
@@ -76,6 +83,12 @@ try {
     };
     const originalFetch = window.fetch;
     let clientNote = "Préférence salon";
+    window.clientFields = [
+      { id: 31, label: "Dernier soin", type: "date", active: true, required: false },
+      { id: 32, label: "Appeler avant la visite", type: "yes_no", active: true, required: false },
+      { id: 33, label: "Désactivé", type: "text", active: false, required: true },
+    ];
+    window.salonServices = [];
     window.appointmentMutations = 0;
     window.cashRequests = [];
     window.staffSaveBody = null;
@@ -264,22 +277,44 @@ try {
         const statuses = { 11: "pending", 12: "approved", 13: "approved", 14: "rejected" };
         data = { photos: order.map((id, index) => ({ id, position: index + 1, status: statuses[id] })) };
       } else if (url.pathname.endsWith("/api/professional-services.php")) {
-        if (options?.method === "POST") window.savedSalonService = JSON.parse(options.body);
-        data = { services: window.savedSalonService ? [
-          { id: 1, name: window.savedSalonService.name, category: "coiffeur", duration_minutes: 30, price_dzd: 1000, is_active: 1 },
-          { id: 2, name: "Soin interne", category: "institut", duration_minutes: 45, price_dzd: 2500, is_active: 0 },
-        ] : [] };
+        if (options?.method === "POST") {
+          const body = JSON.parse(options.body);
+          if (body.action === "reorder") {
+            window.serviceOrder = body;
+            window.salonServices = body.ids.map(id => window.salonServices.find(item => item.id === id));
+          } else {
+            window.savedSalonService = body;
+            window.salonServices.push({ id: window.salonServices.length + 1, name: body.name, category: body.category,
+              duration_minutes: body.duration, price_dzd: body.price, is_active: Number(body.isActive), agenda_color: body.agendaColor });
+            if (window.salonServices.length === 1) window.salonServices.push(
+              { id: 2, name: "Soin interne", category: "institut", duration_minutes: 45, price_dzd: 2500, is_active: 0 });
+          }
+        }
+        data = { services: window.salonServices };
       } else if (url.pathname.endsWith("/api/professional-staff.php")) {
         const hours = Array.from({ length: 7 }, (_, index) => ({
           weekday: index + 1, opens_at: "09:00:00", closes_at: "18:00:00",
           pause_starts_at: index === 0 ? "12:00:00" : null,
           pause_ends_at: index === 0 ? "13:00:00" : null,
         }));
+        window.staffRows ||= [{ id: 1, name: "Sonia", is_active: 1, hours, serviceIds: null },
+          { id: 2, name: "Lina", is_active: 0, hours, serviceIds: null }];
         if (options?.method === "POST") {
-          window.staffSaveBody = JSON.parse(options.body);
-          data = { staff: [{ id: 1, name: "Sonia", is_active: 1, hours, serviceIds: window.staffSaveBody.serviceIds }], message: "Horaires enregistrés." };
-        } else data = {
-          staff: [{ id: 1, name: "Sonia", is_active: 1, hours, serviceIds: null }],
+          const body = JSON.parse(options.body);
+          if (body.action === "reorder") {
+            if (window.staffOrderConflict) {
+              window.staffRows.reverse();
+              return new Response(JSON.stringify({ error: "La liste a changé." }), { status: 409 });
+            }
+            window.staffOrder = body;
+            window.staffRows = body.ids.map(id => window.staffRows.find(item => item.id === id));
+          } else {
+            window.staffSaveBody = body;
+            Object.assign(window.staffRows[0], { serviceIds: body.serviceIds, agenda_color: body.agendaColor });
+          }
+        }
+        data = {
+          staff: window.staffRows, message: "Horaires enregistrés.",
           services: [{ id: 1, name: "Coupe", is_active: 1 }, { id: 2, name: "Soin", is_active: 0 }],
         };
       } else if (url.pathname.endsWith("/api/professional-agenda.php")) {
@@ -291,13 +326,13 @@ try {
             pause_ends_at: window.agendaPauses ? "13:45:00" : null,
           }, closed: false,
           staff: [
-            { id: 1, name: "Sonia", is_active: 1, opens_at: "09:00:00", closes_at: "18:00:00", pause_starts_at: window.agendaPauses ? "14:00:00" : null, pause_ends_at: window.agendaPauses ? "14:30:00" : null },
+            { id: 1, name: "Sonia", is_active: 1, agenda_color: "#087d79", opens_at: "09:00:00", closes_at: "18:00:00", pause_starts_at: window.agendaPauses ? "14:00:00" : null, pause_ends_at: window.agendaPauses ? "14:30:00" : null },
             { id: 2, name: "Lina", is_active: 1, opens_at: "09:00:00", closes_at: "18:00:00", serviceIds: [2] },
           ],
           staffAbsences: window.agendaPauses ? [] : [{ staff_id: 2 }],
           appointments: date === "2026-11-19" ? [{
             id: 3, version: 1, client_id: 7, staff_id: 1, service_id: 1,
-            price_dzd: 1000, cash_sale_id: appointmentSaleId,
+            price_dzd: 1000, cash_sale_id: appointmentSaleId, service_color: "#2863b8",
             services: [{ id: 1, name: "Coupe", duration_minutes: 30, price_dzd: 1000 }],
             starts_at: date + " 11:00:00", ends_at: date + " 11:30:00",
             first_name: "Test", last_name: "Client", service_name: "Coupe", private_note: "",
@@ -312,7 +347,17 @@ try {
           services: [{ id: 1, name: "Coupe", duration_minutes: 30, price_dzd: 1000 }],
           displaySettings: { showTime: true, showClient: true, showServices: true, showNote: true, showAddButton: !window.hideAgendaAdd },
         };
+      } else if (url.pathname.endsWith("/api/professional-client-fields.php")) {
+        if (window.fieldLoadFails) return new Response(JSON.stringify({ error: "Champs indisponibles." }), { status: 503 });
+        if (options?.method === "POST") {
+          if (options.headers["X-CSRF-Token"] !== "test") throw Error("Missing token");
+          const body = JSON.parse(options.body);
+          if (body.id) window.clientFields = window.clientFields.map(field => field.id === body.id ? body : field);
+          else window.clientFields.push({ ...body, id: 34 });
+        }
+        data = { fields: window.clientFields };
       } else if (url.pathname.endsWith("/api/professional-clients.php")) {
+        const fields = window.clientFields.filter(field => field.active);
         const original = { id: 7, first_name: "Test", last_name: "Client", email: "client@example.test",
           phone_number: "0550123456", date_of_birth: "1990-01-01", appointment_count: 2, latest_visit: null };
         if (options?.method === "POST") {
@@ -320,8 +365,14 @@ try {
           if (body.action === "create") {
             const client = body.newClient;
             window.manualClient = { id: 12, first_name: client.firstName, last_name: client.lastName, email: client.email,
-              phone_number: client.phone, date_of_birth: client.dateOfBirth, appointment_count: 0, latest_visit: null };
+              phone_number: client.phone, date_of_birth: client.dateOfBirth, appointment_count: 0, latest_visit: null, customFields: client.customFields };
             data = { clientId: 12, message: "Fiche créée sans rendez-vous." };
+          } else if (body.action === "save_fields" && body.clientId === 12) {
+            Object.assign(window.manualClient.customFields, body.customFields);
+            data = { message: "Champs enregistrés." };
+          } else if (["delete", "restore"].includes(body.action) && body.clientId === 12) {
+            window.manualClient.deleted_at = body.action === "delete" ? "2026-11-19 10:30:45" : null;
+            data = { message: body.action === "delete" ? "Fiche supprimée." : "Fiche restaurée." };
           } else if (["merge", "unmerge"].includes(body.action) && body.clientId === 7 && body.sourceId === 12) {
             window.merged = body.action === "merge";
             data = { message: window.merged ? "Fiches fusionnées." : "Fiches séparées." };
@@ -333,10 +384,13 @@ try {
         } else if (url.searchParams.get("view") === "duplicates") {
           data = { pairs: [{ first: original, second: window.manualClient, reason: "Même téléphone" }], hasMore: false };
         } else if (!url.searchParams.has("clientId")) {
-          const clients = window.manualClient && !window.merged ? [original, window.manualClient] : [original];
+          const query = (url.searchParams.get("q") || "").toLowerCase();
+          const deleted = url.searchParams.get("view") === "deleted";
+          const clients = [original, ...(window.manualClient && !window.merged ? [window.manualClient] : [])]
+            .filter(client => !!client.deleted_at === deleted && client.email.includes(query));
           data = { total: clients.length, hasMore: false, clients };
         } else if (url.searchParams.get("clientId") === "12") {
-          data = { client: { ...window.manualClient, private_note: "", confirmed_count: 0, cancelled_count: 0, total_spent_dzd: 0,
+          data = { fields, client: { ...window.manualClient, private_note: "", confirmed_count: 0, cancelled_count: 0, total_spent_dzd: 0,
             total_collected_dzd: 0, total_gift_card_dzd: 0, paid_visit_days: 0 }, appointments: [], historyPage: 1, hasMoreHistory: false };
         } else {
           if (url.searchParams.get("clientId") !== "7") throw Error("Unexpected client");
@@ -347,7 +401,7 @@ try {
               total_collected_dzd: 0, total_gift_card_dzd: 0, paid_visit_days: 0, last_paid_visit: null, average_visit_interval_days: null,
               private_note: clientNote, private_note_updated_at: null,
             },
-            linkedClients: window.merged ? [window.manualClient] : [],
+            fields, linkedClients: window.merged ? [window.manualClient] : [],
             appointments: [{
               id: secondPage ? 1 : 3, starts_at: secondPage ? "2026-10-10 09:00:00" : "2026-11-19 11:00:00",
               service_name: secondPage ? "Ancien soin" : "Coupe", status: "confirmed",
@@ -540,6 +594,10 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await send("Page.navigate", { url: `${origin}/masalledereception/espace-professionnel` });
   await waitFor("!!document.querySelector('.agenda-slot-free')");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.agenda-booking'), b => getComputedStyle(b).borderLeftColor)"),
+    ["rgb(40, 99, 184)", "rgb(8, 125, 121)"], "the service color overrides the collaborator color only when specified");
+  assert.equal(await evaluate("document.querySelector('.agenda-booking-paid .agenda-paid-badge').textContent"), "Encaissé");
+  assert.equal(await evaluate("document.querySelectorAll('.agenda-column-title .agenda-color-mark, .agenda-filters .agenda-color-mark').length"), 2);
   assert.equal(await evaluate(`(() => {
     const toolbar = document.querySelector('.agenda-toolbar').getBoundingClientRect();
     const grid = document.querySelector('.agenda-scroll').getBoundingClientRect();
@@ -578,6 +636,8 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 5200));
   assert.equal(await evaluate("document.activeElement.matches('.agenda-client-search input')"), true);
   await evaluate("Array.from(document.querySelectorAll('.agenda-create button')).find(b => b.textContent.includes('Créer la fiche')).click()");
+  await waitFor("!!document.querySelector('.agenda-new-client select[name=field-32]')");
+  assert.equal(await evaluate("!!document.querySelector('.agenda-new-client [name=field-33]')"), false);
   await evaluate("document.querySelector('.agenda-service-picker input').click()");
   await waitFor("!!document.querySelector('.agenda-create .booking-time-option input[value=\"11:30\"]')");
   assert.equal(await evaluate("document.querySelector('.agenda-create .booking-time-option input[value=\"11:30\"]').checked"), true);
@@ -740,6 +800,7 @@ try {
   assert.equal(await evaluate("document.querySelector('.pro-settings-editor button[type=submit]').disabled"), true);
   assert.match(await evaluate("document.querySelector('.staff-skills').textContent"), /Soin — Masquée/);
   await evaluate("document.querySelectorAll('.staff-skills input')[1].click()");
+  await evaluate("document.querySelector('.agenda-color-picker [aria-label=Turquoise]').click()");
   await evaluate(`(() => {
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     const start = document.querySelector('input[aria-label="Début pause Lundi"]');
@@ -753,9 +814,28 @@ try {
   await waitFor("window.staffSaveBody?.hours[0]?.pause_starts_at === '12:15'");
   assert.equal(await evaluate("window.staffSaveBody.hours[0].pause_ends_at"), "13:15");
   assert.deepEqual(await evaluate("window.staffSaveBody.serviceIds"), [1]);
+  assert.equal(await evaluate("window.staffSaveBody.agendaColor"), "#087d79");
   await evaluate("document.querySelector('.pro-settings-list button').click()");
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.staff-skills input'), i => i.checked)"), [false, true, false]);
+  assert.equal(await evaluate("document.querySelector('.agenda-color-picker [aria-pressed=true]').ariaLabel"), "Turquoise");
+  await evaluate("document.querySelector('.agenda-color-picker .admin-nav-link').click()");
+  assert.equal(await evaluate("document.querySelector('.agenda-color-picker [aria-pressed=true]').textContent"), "Automatique");
   await evaluate("document.querySelector('.pro-settings-back').click()");
+  await evaluate("document.querySelector('.catalog-order-open').click()");
+  await waitFor("document.querySelector('.catalog-order[open] li')?.textContent.includes('Sonia')");
+  await evaluate("document.querySelector('.catalog-order [aria-label=\"Monter Lina\"]').click()");
+  assert.equal(await evaluate("document.querySelector('.catalog-order li').textContent.includes('Lina')"), true);
+  await waitFor("document.activeElement.ariaLabel === 'Descendre Lina'");
+  assert.equal(await evaluate("!!window.staffOrder"), false);
+  await evaluate("document.querySelector('.catalog-order .auth-submit').click()");
+  await waitFor("document.querySelector('.pro-settings-row strong')?.textContent === 'Lina'");
+  assert.deepEqual(await evaluate("window.staffOrder"), { action: "reorder", previousIds: [1, 2], ids: [2, 1] });
+  await evaluate("window.staffOrderConflict = true; document.querySelector('.catalog-order-open').click()");
+  await waitFor("document.querySelectorAll('.catalog-order li').length === 2");
+  await evaluate("document.querySelector('.catalog-order .auth-submit').click()");
+  await waitFor("document.querySelector('.catalog-order [role=alert]')?.textContent === 'La liste a changé.'");
+  await evaluate("document.querySelector('.catalog-order .auth-submit').click()");
+  await waitFor("document.querySelector('.pro-settings-row strong')?.textContent === 'Sonia'");
   await evaluate("Array.from(document.querySelectorAll('.pro-sidebar nav button')).find(b => b.textContent === 'Salon et horaires').click()");
   await waitFor("document.querySelector('.pro-panel h2')?.textContent === 'Mon salon et mes horaires'");
   await waitFor("document.querySelector('.salon-publication-steps')?.textContent.includes('Aucune prestation active.')");
@@ -764,22 +844,47 @@ try {
   await waitFor("!!document.querySelector('.pro-settings-header button')");
   await evaluate("document.querySelector('.pro-settings-header button').click()");
   await waitFor("document.querySelector('.pro-panel .auth-form input')?.required");
-  await evaluate(`(() => {
-    const input = document.querySelector('.pro-panel .auth-form input');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Coupe');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('.pro-panel .auth-form button[type=submit]').click();
-  })()`);
+  await setInput(".pro-panel .auth-form input", "Coupe");
+  await setInput(".pro-settings-editor input[type=number][min='0']", "1000");
+  await evaluate("document.querySelector('.agenda-color-picker [aria-label=Bleu]').click()");
+  await evaluate("document.querySelector('.pro-panel .auth-form button[type=submit]').click()");
   await waitFor("window.savedSalonService?.name === 'Coupe'");
   await waitFor("document.querySelectorAll('.pro-settings-category').length === 2");
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.pro-settings-category')).map(item => item.textContent)"), ["Coiffure", "Institut de beauté"]);
   assert.match(await evaluate("document.querySelector('.pro-settings-list').textContent"), /Coupe.*30 min.*1.?000 DA.*En ligne.*Soin interne.*Masquée/);
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: true });
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await evaluate("document.querySelector('[aria-label=\"Dupliquer Coupe\"]').click()");
+  await waitFor("document.querySelector('.pro-settings-editor h3')?.textContent === 'Dupliquer la prestation'");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.equal(await evaluate("document.querySelector('.pro-settings-editor .checkbox-label input').checked"), false);
+  assert.equal(await evaluate("window.salonServices.length"), 2);
+  await setInput(".pro-settings-editor input", "Coupe enfant");
+  await evaluate("document.querySelector('.pro-settings-editor button[type=submit]').click()");
+  await waitFor("!!document.querySelector('[aria-label=\"Modifier Coupe enfant\"]')");
+  assert.deepEqual(await evaluate("window.savedSalonService"), {
+    name: "Coupe enfant", category: "coiffeur", duration: 30, price: 1000, isActive: false, agendaColor: "#2863b8",
+  });
+  assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Modifier Coupe\"]')"), true);
+  await evaluate("document.querySelector('.catalog-order-open').click()");
+  await waitFor("document.querySelectorAll('.catalog-order li').length === 3");
+  assert.equal(await evaluate("document.querySelector('.catalog-order').scrollWidth <= document.querySelector('.catalog-order').clientWidth"), true);
+  await evaluate("document.querySelector('.catalog-order [aria-label=\"Descendre Coupe\"]').click()");
+  await key("Escape");
+  await waitFor("!document.querySelector('.catalog-order[open]')");
+  assert.equal(await evaluate("!!window.serviceOrder"), false);
+  await evaluate("document.querySelector('.catalog-order-open').click()");
+  await waitFor("document.querySelectorAll('.catalog-order li').length === 3");
+  await evaluate("document.querySelector('.catalog-order [aria-label=\"Monter Coupe enfant\"]').click()");
+  await evaluate("document.querySelector('.catalog-order .auth-submit').click()");
+  await waitFor("!!window.serviceOrder");
+  assert.deepEqual(await evaluate("window.serviceOrder"), { action: "reorder", previousIds: [1, 2, 3], ids: [1, 3, 2] });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate("document.querySelector('button[aria-label=\"Modifier Soin interne\"]').click()");
   assert.equal(await evaluate("document.querySelector('.pro-settings-editor .checkbox-label input').checked"), false);
   assert.equal(await evaluate("document.querySelector('.pro-settings-list').getBoundingClientRect().right < document.querySelector('.pro-settings-editor').getBoundingClientRect().left"), true);
   await evaluate("Array.from(document.querySelectorAll('.pro-settings-editor button')).find(button => button.textContent === 'Annuler').click()");
-  assert.equal(await evaluate("window.savedSalonService.name"), "Coupe");
+  assert.equal(await evaluate("window.savedSalonService.name"), "Coupe enfant");
   await evaluate("void Array.from(document.querySelectorAll('.pro-sidebar nav button')).find(b => b.textContent === 'Salon et horaires').click()");
   await waitFor("document.querySelector('.salon-step-marker').dataset.complete === 'true'");
   assert.equal(await evaluate("document.querySelector('.pro-panel input[name=city]').value"), "Sétif");
@@ -878,7 +983,8 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
   assert.equal(await evaluate("document.querySelector('.agenda-shortcuts').scrollWidth <= innerWidth"), true);
   await evaluate("Array.from(document.querySelectorAll('.agenda-shortcuts button')).find(b => b.textContent.includes('Nouveau client')).click()");
-  await waitFor("!!document.querySelector('.agenda-new-client input[type=email]')");
+  await waitFor("!!document.querySelector('.agenda-new-client input[name=field-31]')");
+  assert.equal(await evaluate("document.querySelector('.agenda-create').scrollWidth <= document.querySelector('.agenda-create').clientWidth"), true);
   await key("Escape");
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await evaluate("document.querySelector('.agenda-shortcuts button:last-child').click()");
@@ -936,30 +1042,86 @@ try {
   await waitFor("!!document.querySelector('.client-directory-row')");
   const mutationsBeforeCreation = await evaluate("window.appointmentMutations");
   await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: true });
-  await evaluate("document.querySelector('.client-tools-actions button').click()");
-  await waitFor("!!document.querySelector('.client-tools form')");
+  const clientTool = (label) => evaluate(`Array.from(document.querySelectorAll('.client-tools-actions button')).find(b => b.textContent === ${JSON.stringify(label)}).click()`);
+  await clientTool("Champs personnalisés");
+  await waitFor("!!document.querySelector('.client-field-settings .pro-settings-header button')");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await evaluate("document.querySelector('.client-field-settings .pro-settings-header button').click()");
+  await setInput(".client-field-settings .pro-settings-editor input", "Référence couleur");
+  await evaluate("document.querySelectorAll('.client-field-settings input[type=checkbox]')[1].click()");
+  await evaluate("document.querySelector('.client-field-settings button[type=submit]').click()");
+  await waitFor("!!document.querySelector('[aria-label=\"Modifier Référence couleur\"]')");
+  assert.equal(await evaluate("window.clientFields.at(-1).required"), true);
+  await evaluate("document.querySelector('[aria-label=\"Modifier Référence couleur\"]').click()");
+  assert.equal(await evaluate("document.querySelector('.client-field-settings select').disabled"), true);
+  await evaluate("document.querySelector('.client-field-settings input[type=checkbox]').click()");
+  await evaluate("document.querySelector('.client-field-settings button[type=submit]').click()");
+  await waitFor("document.querySelector('.client-field-settings .pro-settings-row:last-child')?.textContent.includes('Masqué')");
+  await evaluate("document.querySelector('[aria-label=\"Modifier Référence couleur\"]').click()");
+  await evaluate("document.querySelector('.client-field-settings input[type=checkbox]').click()");
+  await evaluate("document.querySelector('.client-field-settings button[type=submit]').click()");
+  await waitFor("document.querySelector('.client-field-settings .pro-settings-row:last-child')?.textContent.includes('Obligatoire')");
+  await evaluate("window.fieldLoadFails = true; document.querySelector('.client-field-settings > button').click()");
+  await clientTool("+ Nouveau client");
+  await waitFor("document.querySelector('.client-tools [role=alert]')?.textContent.includes('Champs indisponibles')");
+  assert.equal(await evaluate("document.querySelector('.client-tools button[type=submit]').disabled"), true);
+  await evaluate("window.fieldLoadFails = false; document.querySelector('.client-tools [role=alert] button').click()");
+  await waitFor("document.querySelector('.client-tools [name=field-34]')?.required");
+  assert.equal(await evaluate("!!document.querySelector('.client-tools [name=field-33]')"), false);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true);
-  await evaluate(`(() => {
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-    const values = { firstName: "Nadia", lastName: "Test", phone: "+213 550 12 34 56", email: "nadia@example.test", dateOfBirth: "1990-01-01" };
-    for (const field of document.querySelectorAll('.client-tools input')) {
-      setValue.call(field, values[field.name]);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-  })()`);
+  const clientData = { firstName: "Nadia", lastName: "Test", phone: "+213 550 12 34 56", email: "nadia@example.test",
+    dateOfBirth: "1990-01-01", "field-31": "2026-11-05", "field-32": "no" };
+  for (const [name, value] of Object.entries(clientData)) await setInput(`.client-tools [name="${name}"]`, value);
+  await evaluate("document.querySelector('.client-tools button[type=submit]').click()");
+  assert.equal(await evaluate("!!window.manualClient"), false, "required local values block incomplete creation");
+  await setInput(".client-tools [name=field-34]", "Acajou");
   await evaluate("document.querySelector('.client-tools button[type=submit]').click()");
   await waitFor("document.querySelector('.client-profile-heading h3')?.textContent === 'Nadia Test'");
+  assert.deepEqual(await evaluate("window.manualClient.customFields"), { 31: "2026-11-05", 32: "no", 34: "Acajou" });
   assert.match(await evaluate("document.querySelector('.client-appointment-history').textContent"), /Aucun rendez-vous/);
+  assert.equal(await evaluate("window.appointmentMutations"), mutationsBeforeCreation);
+  await evaluate("document.querySelector('.client-custom-panel summary').click()");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await setInput(".client-profile [name=field-34]", "Cuivre");
+  await waitFor("document.querySelector('.client-delete button')?.disabled");
+  await evaluate("window.confirm = () => false; document.querySelector('.client-directory-profile-bar button').click()");
+  await evaluate("document.querySelector('.pro-mobile-tabs button').click()");
+  assert.equal(await evaluate("document.querySelector('.client-profile [name=field-34]').value"), "Cuivre");
+  await evaluate("document.querySelector('.client-custom-panel button[type=submit]').click()");
+  await waitFor("document.querySelector('.client-custom-panel [role=status]')?.textContent === 'Champs enregistrés.'");
+  await evaluate("document.querySelector('.client-delete button').click()");
+  assert.equal(await evaluate("!!window.manualClient.deleted_at"), false);
+  await evaluate("window.confirm = () => true; document.querySelector('.client-delete button').click()");
+  await waitFor("!!document.querySelector('.client-undo button') && document.querySelectorAll('.client-directory-row').length === 1");
+  await evaluate("document.querySelector('.client-undo button').click()");
+  await waitFor("!!document.querySelector('.client-profile [name=field-34]')");
+  assert.equal(await evaluate("document.querySelector('.client-profile [name=field-34]').value"), "Cuivre");
+  await evaluate("document.querySelector('.client-delete button').click()");
+  await waitFor("!!document.querySelector('.client-undo button')");
+  await clientTool("Fiches supprimées");
+  await waitFor("document.querySelector('.client-directory-header h2')?.textContent === 'Fiches supprimées'");
+  await waitFor("!!document.querySelector('.client-restore')");
+  await setInput("#client-directory-query", "inconnu");
+  await evaluate("document.querySelector('.client-directory-search button').click()");
+  await waitFor("document.querySelector('.client-directory').textContent.includes('Aucun client')");
+  await setInput("#client-directory-query", "nadia");
+  await evaluate("document.querySelector('.client-directory-search button').click()");
+  await waitFor("document.querySelector('.client-directory-row small')?.textContent.includes('Supprimée le')");
+  await evaluate("document.querySelector('.client-restore').click()");
+  await waitFor("document.querySelector('.client-profile-heading h3')?.textContent === 'Nadia Test'");
+  assert.equal(await evaluate("document.querySelector('#client-directory-query').value"), "");
   assert.equal(await evaluate("window.appointmentMutations"), mutationsBeforeCreation);
   await evaluate("document.querySelector('.client-directory-profile-bar button').click()");
   await waitFor("document.querySelectorAll('.client-directory-row').length === 2");
-  await evaluate("document.querySelector('.client-tools-actions button:last-child').click()");
+  await clientTool("Doublons possibles");
   await waitFor("document.querySelector('.client-pair')?.textContent.includes('nadia@example.test')");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true);
   await evaluate("window.confirm = () => false; document.querySelector('.client-pair button').click()");
   assert.equal(await evaluate("!!window.merged"), false);
   await evaluate("window.confirm = () => true; document.querySelector('.client-pair button').click()");
   await waitFor("document.querySelector('.client-linked')?.textContent.includes('nadia@example.test')");
+  assert.match(await evaluate("document.querySelector('.client-linked').textContent"), /Appeler avant la visite : Non.*Référence couleur : Cuivre/);
+  assert.equal(await evaluate("!!document.querySelector('.client-delete')"), false);
   assert.equal(await evaluate("document.querySelectorAll('.client-directory-row').length"), 1);
   await evaluate("document.querySelector('.client-linked button').click()");
   await waitFor("!document.querySelector('.client-linked') && document.querySelectorAll('.client-directory-row').length === 2 && !!document.querySelector('.client-profile-heading')");

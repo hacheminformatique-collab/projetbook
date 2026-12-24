@@ -299,6 +299,9 @@ html:has(.results-page) { overflow-anchor: none; scroll-behavior: auto; }
 .pro-workspace .agenda-slot-free:focus-visible { position: relative; z-index: 1; outline: 2px solid var(--rose-ink); outline-offset: -2px; }
 .agenda-drop-target { background: var(--rose-soft); outline: 2px dashed var(--rose-ink); outline-offset: -2px; }
 .agenda-booking { position: absolute; left: 3px; right: 3px; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; overflow: hidden; padding: 2px 7px; border: 0; border-left: 4px solid var(--rose-ink); border-radius: 5px; background: var(--rose-soft); color: #381a2a; text-align: left; font-size: 12px; cursor: pointer; }
+.agenda-color-mark { display: inline-block; width: 11px; height: 11px; margin-inline-end: 6px; border: 1px solid #381a2a44; border-radius: 50%; vertical-align: middle; }
+.agenda-booking.agenda-booking-colored { border-left-color: var(--agenda-color); background: color-mix(in srgb, var(--agenda-color) 17%, white); color: #271b24; }
+.agenda-booking-colored .agenda-paid-badge { padding-inline: 4px; border-radius: 4px; background: #eee7f7; color: #51316e; }
 .agenda-booking[draggable="true"] { cursor: grab; }
 .agenda-dragging .agenda-booking { pointer-events: none; }
 .agenda-booking span, .agenda-booking strong, .agenda-booking-note { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -497,13 +500,40 @@ a.pro-public-link { color: var(--pro-accent); text-decoration: underline; }
 .service-list { display: grid; gap: 12px; margin-top: 20px; }
 .service-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; border-bottom: 1px solid #e6e8eb; line-height: 1.7; overflow-wrap: anywhere; }
 .pro-settings-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.pro-settings-header h2 { margin-inline-end: auto; }
+.pro-settings-header .auth-submit { margin: 0; }
 .pro-settings-body { display: grid; align-items: start; gap: 14px; margin-top: 14px; }
 .pro-settings-list, .pro-settings-editor { min-width: 0; padding: 14px; border: 1px solid #e8dfe5; border-radius: 10px; }
+.pro-settings-list, .client-field-settings .service-list { container-type: inline-size; }
 .pro-settings .pro-settings-editor { margin-top: 0; }
 .pro-settings h3, .pro-settings-editor h4, .pro-settings-note, .pro-settings-editor .field-hint { margin: 0; }
 .pro-settings-category { margin: 10px 0 0; padding: 6px 8px; border-radius: 6px; background: #f4eef2; font-size: 14px; }
 .pro-settings-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid #eee5eb; overflow-wrap: anywhere; }
 .pro-settings-row:last-child { border-bottom: 0; }
+.pro-service-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pro-service-actions button { min-height: 44px; }
+@container (max-width: 455px) {
+  .pro-settings-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .pro-settings-row > :last-child { grid-column: 1 / -1; }
+  .pro-service-actions button { flex: 1; }
+}
+.agenda-color-picker { min-width: 0; margin: 0; padding: 10px; border: 1px solid #e8dfe5; border-radius: 8px; }
+.agenda-color-picker legend { font-size: 14px; font-weight: 600; }
+.agenda-color-picker > div { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.agenda-color-picker button { min-width: 44px; min-height: 44px; cursor: pointer; }
+.agenda-color-picker button:not(.admin-nav-link) { padding: 4px; border: 1px solid transparent; border-radius: 8px; background: #fff; }
+.agenda-color-picker .agenda-color-mark { width: 26px; height: 26px; margin: 0; }
+.agenda-color-picker button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--rose-ink); color: var(--rose-ink); }
+.agenda-color-picker input[type="color"] { width: 46px; padding: 4px; cursor: pointer; }
+.catalog-order { width: min(550px, 94vw); max-height: 88dvh; padding: 16px; border: 0; border-radius: 12px; color: inherit; }
+.catalog-order[open] { display: flex; flex-direction: column; gap: 12px; }
+.catalog-order::backdrop { background: #261b2477; }
+.catalog-order p, .catalog-order ol { margin: 0; }
+.catalog-order ol { overflow: auto; padding: 0 6px; }
+.catalog-order li { display: flex; align-items: center; gap: 6px; padding-block: 8px; border-bottom: 1px solid #e8dfe5; }
+.catalog-order li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.catalog-order li button { flex: none; width: 44px; height: 44px; padding: 0; font-weight: 700; }
+.catalog-order button:disabled, .client-custom-panel button:disabled, .client-delete button:disabled { opacity: .55; cursor: not-allowed; }
 .pro-settings-selected { background: var(--rose-soft); border-radius: 6px; }
 .pro-settings-status { padding: 3px 7px; border-radius: 99px; background: #f1edf0; color: #5f505b; font-size: 12px; font-weight: 700; }
 .pro-settings-status-active { background: #e8f5ec; color: #245738; }
@@ -519,6 +549,7 @@ a.pro-public-link { color: var(--pro-accent); text-decoration: underline; }
   .pro-settings-open .pro-settings-header, .pro-settings-open .pro-settings-list { display: none; }
   .pro-settings-back { display: inline-block; min-height: 44px; margin-bottom: 10px; }
   .pro-settings-header .auth-submit { width: 100%; }
+  .pro-settings-header .catalog-order-open { width: 100%; min-height: 44px; }
   .pro-settings-row .admin-nav-link { min-height: 44px; padding-inline: 7px; }
 }
 .profile-description-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
@@ -590,6 +621,19 @@ a.pro-public-link { color: var(--pro-accent); text-decoration: underline; }
 .client-directory-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .client-tools-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
 .client-tools-actions .auth-submit { width: auto; margin: 0; }
+.client-tools-actions button, .client-directory .client-restore, .client-delete button { min-height: 44px; }
+.client-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.client-field-settings > button { margin-bottom: 16px; }
+.client-field-settings .pro-settings-editor { max-width: 650px; }
+.client-custom-panel { min-width: 0; padding: 12px; border: 1px solid #e8dfe5; border-radius: 10px; }
+.client-custom-panel summary { cursor: pointer; color: var(--rose-ink); font-weight: 600; }
+.client-custom-panel h4 { margin: 0 0 12px; }
+.client-custom-panel .auth-form { gap: 10px; margin-top: 12px; }
+.client-custom-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.client-custom-fields label, .client-custom-fields input, .client-custom-fields select { min-width: 0; overflow-wrap: anywhere; }
+.agenda-new-client .client-custom-panel { margin-block: 12px; }
+.client-delete { padding-top: 12px; border-top: 1px solid #eee5eb; }
+.client-delete button { color: #8a211b; }
 .client-tools .auth-form { max-width: 700px; }
 .client-pair, .client-linked { margin-top: 14px; padding: 12px; border-radius: 10px; background: var(--rose-wash); overflow-wrap: anywhere; }
 .client-pair h3, .client-linked h4 { margin: 0 0 10px; }
@@ -709,6 +753,7 @@ button:disabled { cursor: wait; opacity: .6; }
   .service-row { align-items: flex-start; flex-direction: column; }
   .cash-ticket-actions { width: 100%; }
   .client-directory-actions { width: 100%; }
+  .client-tools-actions button { flex: 1 0 auto; }
 }
 @media (max-width: 440px) {
   .header-inner { padding-inline: 12px; gap: 8px; }

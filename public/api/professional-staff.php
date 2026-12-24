@@ -35,11 +35,11 @@ function bookili_professional_staff_rows(PDO $pdo, int $salonId): array
 {
     $skills = bookili_staff_services($pdo, [$salonId]);
     $statement = $pdo->prepare(
-        'SELECT m.id, m.name, m.is_active, h.weekday, h.opens_at, h.closes_at, h.pause_starts_at, h.pause_ends_at
+        'SELECT m.id, m.name, m.is_active, m.agenda_color, h.weekday, h.opens_at, h.closes_at, h.pause_starts_at, h.pause_ends_at
          FROM staff_members m
          LEFT JOIN staff_hours h ON h.staff_id = m.id
          WHERE m.salon_id = :salon_id
-         ORDER BY m.is_active DESC, m.name, m.id, h.weekday'
+         ORDER BY ' . BOOKILI_STAFF_ORDER . ', h.weekday'
     );
     $statement->execute(['salon_id' => $salonId]);
     $staff = [];
@@ -48,7 +48,7 @@ function bookili_professional_staff_rows(PDO $pdo, int $salonId): array
         if (!isset($staff[$id])) {
             $staff[$id] = [
                 'id' => $id, 'name' => $row['name'], 'is_active' => $row['is_active'], 'hours' => [],
-                'serviceIds' => $skills[$id] ?? null,
+                'serviceIds' => $skills[$id] ?? null, 'agenda_color' => $row['agenda_color'],
             ];
         }
         if ($row['weekday'] !== null) {
@@ -66,7 +66,12 @@ try {
     $account = bookili_require_role($pdo, ['professional']);
     if ($method === 'POST') {
         $action = $data['action'] ?? null;
+        if ($action === 'reorder') {
+            $salonId = bookili_reorder_catalog($pdo, (int) $account['id'], true, $data);
+            bookili_json_response(200, ['staff' => bookili_professional_staff_rows($pdo, $salonId)]);
+        }
         $name = bookili_required_text($data, 'name', 120);
+        $color = bookili_agenda_color($data['agendaColor'] ?? null);
         $active = $data['isActive'] ?? null;
         $hours = bookili_professional_staff_hours($data['hours'] ?? null);
         $serviceIds = $data['serviceIds'] ?? null;
@@ -93,12 +98,14 @@ try {
         $now = bookili_now()->format('Y-m-d H:i:s');
         if (isset($data['staffId'])) {
             $staffId = bookili_id($data['staffId']);
-            $statement = $pdo->prepare('SELECT id FROM staff_members WHERE id = :id AND salon_id = :salon_id FOR UPDATE');
+            $statement = $pdo->prepare('SELECT id, agenda_color FROM staff_members WHERE id = :id AND salon_id = :salon_id FOR UPDATE');
             $statement->execute(['id' => $staffId, 'salon_id' => $salon['id']]);
-            if (!$statement->fetchColumn()) {
+            $member = $statement->fetch();
+            if (!$member) {
                 $pdo->rollBack();
                 bookili_json_response(404, ['error' => 'Collaborateur introuvable.']);
             }
+            if (!array_key_exists('agendaColor', $data)) $color = $member['agenda_color'];
             $statement = $pdo->prepare(
                 'SELECT id FROM staff_members WHERE salon_id = :salon_id AND name = :name AND id <> :staff_id'
             );
@@ -108,11 +115,11 @@ try {
                 bookili_json_response(409, ['error' => 'Un collaborateur porte déjà ce nom.']);
             }
             $statement = $pdo->prepare(
-                'UPDATE staff_members SET name = :name, is_active = :active, updated_at = :updated
+                'UPDATE staff_members SET name = :name, is_active = :active, agenda_color = :color, updated_at = :updated
                  WHERE id = :id AND salon_id = :salon_id'
             );
             $statement->execute([
-                'name' => $name, 'active' => (int) $active, 'updated' => $now,
+                'name' => $name, 'active' => (int) $active, 'color' => $color, 'updated' => $now,
                 'id' => $staffId, 'salon_id' => $salon['id'],
             ]);
         } else {
@@ -123,11 +130,11 @@ try {
                 bookili_json_response(409, ['error' => 'Un collaborateur porte déjà ce nom.']);
             }
             $statement = $pdo->prepare(
-                'INSERT INTO staff_members (salon_id, name, is_active, created_at, updated_at)
-                 VALUES (:salon_id, :name, :active, :created, :updated)'
+                'INSERT INTO staff_members (salon_id, name, is_active, agenda_color, created_at, updated_at)
+                 VALUES (:salon_id, :name, :active, :color, :created, :updated)'
             );
             $statement->execute([
-                'salon_id' => $salon['id'], 'name' => $name, 'active' => (int) $active,
+                'salon_id' => $salon['id'], 'name' => $name, 'active' => (int) $active, 'color' => $color,
                 'created' => $now, 'updated' => $now,
             ]);
             $staffId = (int) $pdo->lastInsertId();
@@ -164,7 +171,7 @@ try {
     }
 
     $salon = bookili_own_salon($pdo, (int) $account['id']);
-    $statement = $pdo->prepare('SELECT id, name, is_active FROM services WHERE salon_id = ? ORDER BY is_active DESC, name, id');
+    $statement = $pdo->prepare('SELECT id, name, is_active FROM services WHERE salon_id = ? ORDER BY ' . BOOKILI_SERVICE_ORDER);
     $statement->execute([$salon['id']]);
     bookili_json_response(200, [
         'staff' => bookili_professional_staff_rows($pdo, (int) $salon['id']), 'services' => $statement->fetchAll(),

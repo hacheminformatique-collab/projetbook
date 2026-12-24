@@ -4,7 +4,9 @@ import ProfessionalAgenda from "./ProfessionalAgenda.jsx";
 import AgendaCalendar from "./AgendaCalendar.jsx";
 import CashRegister, { CashOverview } from "./CashRegister.jsx";
 import ProfessionalClients from "./ProfessionalClients.jsx";
+import ClientFieldSettings from "./ClientCustomFields.jsx";
 import AgendaDisplaySettings from "./AgendaDisplaySettings.jsx";
+import { AgendaColor, CatalogOrder, ColorMark } from "./AgendaCatalogControls.jsx";
 import ProfessionalProfile from "./ProfessionalProfile.jsx";
 import ProfessionalPhotos from "./ProfessionalPhotos.jsx";
 import StaffAbsences from "./StaffAbsences.jsx";
@@ -23,7 +25,7 @@ const workspaceViews = {
   caisse: [["cash", "Caisse et suivi des ventes"]],
   clients: [["directory", "Fichier clients"]],
   stats: [["stats", "Statistiques"]],
-  admin: [["services", "Prestations"], ["staff", "Collaborateurs"], ["agenda-display", "Affichage agenda"], ["salon", "Salon et horaires"], ["profile", "Descriptif établissement"], ["photos", "Gestion des photos"]],
+  admin: [["services", "Prestations"], ["staff", "Collaborateurs"], ["agenda-display", "Affichage agenda"], ["client-fields", "Champs des fiches clients"], ["salon", "Salon et horaires"], ["profile", "Descriptif établissement"], ["photos", "Gestion des photos"]],
 };
 
 export default function ProfessionalSpace() {
@@ -46,6 +48,11 @@ export default function ProfessionalSpace() {
   const [directSale, setDirectSale] = useState(false);
   const [error, setError] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
+  const clientDraft = useRef("");
+  const clientEditor = {
+    status: clientDraft,
+    canLeave: () => !clientDraft.current || (clientDraft.current !== "saving" && window.confirm("Quitter sans enregistrer les modifications de la fiche client ?")),
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,6 +75,7 @@ export default function ProfessionalSpace() {
   }, [navigate]);
 
   async function logout() {
+    if (!clientEditor.canLeave()) return;
     try {
       await apiRequest("logout.php", { csrfToken: session.csrfToken, body: {} });
       navigate("/professionnels", { replace: true });
@@ -76,6 +84,7 @@ export default function ProfessionalSpace() {
 
   function openTab(value) {
     if (value !== tab) {
+      if (!clientEditor.canLeave()) return false;
       setCreateSlot(null);
       setCashSaleId(null);
       setCashAppointment(null);
@@ -84,6 +93,11 @@ export default function ProfessionalSpace() {
       setView(workspaceViews[value][0][0]);
     }
     setMobileMenu(value === "admin");
+    return true;
+  }
+
+  function leaveWorkspace(event) {
+    if (!clientEditor.canLeave()) event.preventDefault();
   }
 
   function openCheckout(appointment, saleId) {
@@ -97,7 +111,7 @@ export default function ProfessionalSpace() {
 
   function bookClient(client) {
     const date = agendaDate >= algerianDate() && agendaDate <= algerianDate(60) ? agendaDate : algerianDate();
-    openTab("agenda");
+    if (!openTab("agenda")) return;
     setAgendaDate(date);
     setCreateSlot({ date, client });
   }
@@ -105,7 +119,7 @@ export default function ProfessionalSpace() {
   return (
     <div className={`pro-workspace${view === "planning" ? " pro-planning" : ""}${mobileMenu ? " pro-menu-open" : ""}`}>
       <header className="pro-topbar">
-        <Link className="pro-salon-name" to="/" aria-label={`${configuration?.salon.name || "BOOKILI"} — Accueil BOOKILI`}>
+        <Link className="pro-salon-name" to="/" onClick={leaveWorkspace} aria-label={`${configuration?.salon.name || "BOOKILI"} — Accueil BOOKILI`}>
           {configuration?.salon.name || "BOOKILI"}
         </Link>
         {configuration && <nav className="pro-tabs" aria-label="Espace professionnel">
@@ -134,12 +148,17 @@ export default function ProfessionalSpace() {
           </>}
           {view === "cash" ? <div ref={setCashMenu} /> : <nav aria-label={`Rubriques ${workspaceTabs.find(([value]) => value === tab)?.[1] ?? "Statistiques"}`}>
             {workspaceViews[tab].map(([value, label]) => (
-              <button key={value} type="button" aria-current={view === value ? "page" : undefined} onClick={() => { setCreateSlot(null); setView(value); setMobileMenu(false); }}>{label}</button>
+              <button key={value} type="button" aria-current={view === value ? "page" : undefined} onClick={() => {
+                if (value !== view && !clientEditor.canLeave()) return;
+                if (value !== view) setCreateSlot(null);
+                setView(value);
+                setMobileMenu(false);
+              }}>{label}</button>
             ))}
             {tab === "admin" && <button className="pro-mobile-clients" type="button" onClick={() => openTab("clients")}>Fichier clients</button>}
           </nav>}
           {Number(configuration.salon.is_public)
-            ? <Link className="pro-public-link" to={`/salons/${configuration.salon.id}`}>Voir ma page publique</Link>
+            ? <Link className="pro-public-link" to={`/salons/${configuration.salon.id}`} onClick={leaveWorkspace}>Voir ma page publique</Link>
             : <p className="pro-public-link">Salon non publié</p>}
           <InstallLink pro />
         </aside>}
@@ -148,7 +167,7 @@ export default function ProfessionalSpace() {
           {!configuration && !error && <p role="status">Chargement de votre espace…</p>}
           {configuration && <>
             <h1 className={view === "planning" ? "visually-hidden" : undefined}>{workspaceViews[tab].find(([value]) => value === view)[1]}</h1>
-            {view === "planning" && <ProfessionalAgenda csrfToken={session.csrfToken} date={agendaDate} setDate={setAgendaDate}
+            {view === "planning" && <ProfessionalAgenda csrfToken={session.csrfToken} clientEditor={clientEditor} date={agendaDate} setDate={setAgendaDate}
               createSlot={createSlot} setCreateSlot={setCreateSlot}
               preferences={agendaPreferences} onPreferences={(changes) => setAgendaPreferences((current) => ({ ...current, ...changes }))}
               filtersTarget={agendaFilters} onCheckout={(appointment = null) => openCheckout(appointment, null)}
@@ -159,7 +178,8 @@ export default function ProfessionalSpace() {
               menuTarget={cashMenu} draft={cashDraft} setDraft={setCashDraft} busy={cashBusy} setBusy={setCashBusy}
               onAppointmentHandled={() => setCashAppointment(null)} onReturnToAgenda={() => openTab("agenda")} />}
             {view === "stats" && <CashOverview statistics />}
-            {view === "directory" && <ProfessionalClients csrfToken={session.csrfToken} onBook={bookClient} />}
+            {view === "directory" && <ProfessionalClients csrfToken={session.csrfToken} clientEditor={clientEditor} onBook={bookClient} />}
+            {view === "client-fields" && <ClientFieldSettings csrfToken={session.csrfToken} clientEditor={clientEditor} />}
             {view === "services" && <ServiceSettings csrfToken={session.csrfToken} />}
             {view === "staff" && <StaffSettings csrfToken={session.csrfToken} salonHours={configuration.hours} />}
             {view === "agenda-display" && <AgendaDisplaySettings csrfToken={session.csrfToken} />}
@@ -213,7 +233,7 @@ function StaffSettings({ csrfToken, salonHours }) {
   const defaultHours = () => staffHoursForm(salonHours).map((hour) => ({ ...hour, pause_starts_at: "", pause_ends_at: "" }));
   const [staff, setStaff] = useState(null);
   const [services, setServices] = useState([]);
-  const [editing, setEditing] = useState(() => ({ name: "", isActive: true, hours: defaultHours(), serviceIds: null }));
+  const [editing, setEditing] = useState(null);
   const editor = useSettingsEditor();
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -254,8 +274,9 @@ function StaffSettings({ csrfToken, salonHours }) {
   }
   function openEditor(event, member) {
     setEditing(member
-      ? { staffId: Number(member.id), name: member.name, isActive: Number(member.is_active) === 1, hours: staffHoursForm(member.hours), serviceIds: member.serviceIds }
-      : { name: "", isActive: true, hours: defaultHours(), serviceIds: null });
+      ? { staffId: Number(member.id), name: member.name, isActive: Number(member.is_active) === 1, hours: staffHoursForm(member.hours),
+          serviceIds: member.serviceIds, agendaColor: member.agenda_color ?? null }
+      : { name: "", isActive: true, hours: defaultHours(), serviceIds: null, agendaColor: null });
     setNotice(null);
     editor.start(event);
   }
@@ -263,6 +284,10 @@ function StaffSettings({ csrfToken, salonHours }) {
     <div className="pro-settings-header">
       <h2>Collaborateurs</h2>
       {staff && <button className="auth-submit" disabled={saving} type="button" onClick={(event) => openEditor(event)}>+ Ajouter un collaborateur</button>}
+      {!editor.open && staff?.length > 1 && <CatalogOrder kind="staff" items={staff} csrfToken={csrfToken} onUpdate={(rows, text) => {
+        setStaff(rows);
+        setNotice({ kind: "success", text });
+      }} />}
     </div>
     {notice && <p className={`form-message form-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>}
     {staff === null && !notice && <p role="status">Chargement…</p>}
@@ -271,7 +296,7 @@ function StaffSettings({ csrfToken, salonHours }) {
       <h3>Équipe</h3>
       {staff.length === 0 && <p>Aucun collaborateur. Ajoutez votre premier membre d’équipe.</p>}
       {staff.map((member) => <div className={`pro-settings-row${editor.open && editing.staffId === Number(member.id) ? " pro-settings-selected" : ""}`} key={member.id}>
-        <div><strong>{member.name}</strong><p className="field-hint">{member.serviceIds
+        <div><strong><ColorMark color={member.agenda_color} />{member.name}</strong><p className="field-hint">{member.serviceIds
           ? `${member.serviceIds.length} prestation${member.serviceIds.length > 1 ? "s" : ""}` : "Toutes les prestations"}</p></div>
         <SettingsStatus active={Number(member.is_active) === 1} activeText="Actif" inactiveText="Inactif" />
         <button type="button" className="admin-nav-link" disabled={saving} aria-label={`Modifier ${member.name}`} onClick={(event) => openEditor(event, member)}>Modifier</button>
@@ -286,6 +311,7 @@ function StaffSettings({ csrfToken, salonHours }) {
         <label>Nom affiché<input required maxLength={120} value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} /></label>
         <label className="checkbox-label"><input type="checkbox" checked={editing.isActive} onChange={(event) => setEditing({ ...editing, isActive: event.target.checked })} />Collaborateur actif et réservable</label>
         {editing.staffId && <p className="pro-settings-note">Une désactivation retire ses futurs créneaux de la réservation en ligne sans annuler les rendez-vous déjà pris.</p>}
+        <AgendaColor staff value={editing.agendaColor} onChange={(agendaColor) => setEditing({ ...editing, agendaColor })} />
         <fieldset className="agenda-service-picker staff-skills">
           <legend>Prestations réalisées</legend>
           <label className="checkbox-label"><input type="checkbox" checked={editing.serviceIds === null} disabled={!services.length}
@@ -527,11 +553,12 @@ function SalonSettings({ configuration, csrfToken, onSaved, onNavigate }) {
   );
 }
 
-const emptyService = { name: "", category: "coiffeur", duration: 30, price: 0, isActive: true };
+const emptyService = { name: "", category: "coiffeur", duration: 30, price: 0, isActive: true, agendaColor: null };
 
 function ServiceSettings({ csrfToken }) {
   const [services, setServices] = useState(null);
   const [editing, setEditing] = useState(emptyService);
+  const [copying, setCopying] = useState(false);
   const editor = useSettingsEditor();
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -547,8 +574,17 @@ function ServiceSettings({ csrfToken }) {
     if (!groups.has(service.category)) groups.set(service.category, { label: service.category, items: [] });
     groups.get(service.category).items.push(service);
   }
-  function openEditor(event, service) {
-    setEditing(service ? { id: service.id, name: service.name, category: service.category, duration: Number(service.duration_minutes), price: Number(service.price_dzd), isActive: Number(service.is_active) === 1 } : emptyService);
+  function openEditor(event, service, duplicate = false) {
+    setCopying(duplicate);
+    if (service) {
+      const name = duplicate ? `${service.name} (copie)` : service.name;
+      setEditing({
+        ...(duplicate ? {} : { id: service.id }),
+        name: new TextEncoder().encode(name).length <= 180 ? name : service.name,
+        category: service.category, duration: Number(service.duration_minutes), price: Number(service.price_dzd),
+        isActive: !duplicate && Number(service.is_active) === 1, agendaColor: service.agenda_color ?? null,
+      });
+    } else setEditing(emptyService);
     setNotice(null);
     editor.start(event);
   }
@@ -560,7 +596,8 @@ function ServiceSettings({ csrfToken }) {
       const result = await apiRequest("professional-services.php", { csrfToken, body: editing });
       setServices(result.services);
       editor.close();
-      setNotice({ kind: "success", text: "La prestation a été enregistrée. Les rendez-vous existants conservent leur prix et leur durée." });
+      setNotice({ kind: "success", text: copying && !editing.isActive ? "Copie créée. Elle reste masquée jusqu’à son activation."
+        : "La prestation a été enregistrée. Les rendez-vous existants conservent leur prix et leur durée." });
     } catch (cause) { setNotice({ kind: "error", text: cause.message }); }
     finally { setSaving(false); }
   }
@@ -569,6 +606,10 @@ function ServiceSettings({ csrfToken }) {
       <div className="pro-settings-header">
         <h2>Mes prestations</h2>
         {services && <button className="auth-submit" disabled={saving} type="button" onClick={(event) => openEditor(event)}>+ Ajouter une prestation</button>}
+        {!editor.open && services?.length > 1 && <CatalogOrder kind="services" items={services} csrfToken={csrfToken} onUpdate={(rows, text) => {
+          setServices(rows);
+          setNotice({ kind: "success", text });
+        }} />}
       </div>
       {notice && <p className={`form-message form-${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>}
       {services === null && !notice && <p>Chargement…</p>}
@@ -579,18 +620,22 @@ function ServiceSettings({ csrfToken }) {
         {[...groups].map(([category, { label, items }]) => items.length > 0 && <div key={category}>
           <h4 className="pro-settings-category">{label}</h4>
           {items.map((service) => <div className={`pro-settings-row${editor.open && editing.id === service.id ? " pro-settings-selected" : ""}`} key={service.id}>
-            <span><strong>{service.name}</strong><br />{service.duration_minutes} min · {priceLabel(service.price_dzd)}</span>
+            <span><strong><ColorMark color={service.agenda_color} />{service.name}</strong><br />{service.duration_minutes} min · {priceLabel(service.price_dzd)}</span>
             <SettingsStatus active={Number(service.is_active) === 1} activeText="En ligne" inactiveText="Masquée" />
-            <button type="button" className="admin-nav-link" disabled={saving} aria-label={`Modifier ${service.name}`} onClick={(event) => openEditor(event, service)}>Modifier</button>
+            <div className="pro-service-actions">
+              <button type="button" className="admin-nav-link" disabled={saving} aria-label={`Modifier ${service.name}`} onClick={(event) => openEditor(event, service)}>Modifier</button>
+              <button type="button" className="admin-nav-link" disabled={saving} aria-label={`Dupliquer ${service.name}`} onClick={(event) => openEditor(event, service, true)}>Dupliquer</button>
+            </div>
           </div>)}
         </div>)}
       </div>}
       {editor.open && <form className="auth-form pro-settings-editor" onSubmit={submit}>
         <div>
           <button className="pro-settings-back admin-nav-link" type="button" disabled={saving} onClick={editor.close}>← Retour aux prestations</button>
-          <h3 ref={editor.heading} tabIndex={-1}>{editing.id ? "Modifier la prestation" : "Ajouter une prestation"}</h3>
+          <h3 ref={editor.heading} tabIndex={-1}>{copying ? "Dupliquer la prestation" : editing.id ? "Modifier la prestation" : "Ajouter une prestation"}</h3>
         </div>
         <fieldset disabled={saving} className="form-fieldset">
+          {copying && <p className="pro-settings-note">Cette copie est masquée par défaut. L’original reste inchangé. Vérifiez les compétences de votre équipe avant de la publier.</p>}
           <label>Nom<input required maxLength={180} value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} /></label>
           <label>Catégorie<select value={editing.category} onChange={(event) => setEditing({ ...editing, category: event.target.value })}>{serviceCategories.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
           <div className="auth-grid">
@@ -598,6 +643,7 @@ function ServiceSettings({ csrfToken }) {
             <label>Prix (DA)<input required type="number" min={0} max={10000000} step={1} value={editing.price} onChange={(event) => setEditing({ ...editing, price: event.target.value === "" ? "" : Number(event.target.value) })} /></label>
           </div>
           <label className="checkbox-label"><input type="checkbox" checked={editing.isActive} onChange={(event) => setEditing({ ...editing, isActive: event.target.checked })} />Prestation disponible en ligne</label>
+          <AgendaColor value={editing.agendaColor} onChange={(agendaColor) => setEditing({ ...editing, agendaColor })} />
           {editing.id && <p className="pro-settings-note">Les rendez-vous déjà pris gardent leur tarif et leur durée.</p>}
           <div className="review-buttons">
             <button className="auth-submit" type="submit">{saving ? "Enregistrement…" : "Enregistrer la prestation"}</button>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { algerianDate, apiRequest, appointmentDate, priceLabel } from "./api-client.js";
+import ClientFieldSettings, { CustomFields, FieldLoading, fieldValue, useClientDraft, useClientFields } from "./ClientCustomFields.jsx";
 
 const paymentNames = {
   cash: "Espèces", card: "Carte", transfer: "Virement", other: "Autre", gift_card: "Carte cadeau",
@@ -12,26 +13,36 @@ function Feedback({ notice }) {
 
 export const emptyClient = { firstName: "", lastName: "", email: "", phone: "", dateOfBirth: "" };
 
-export function ClientFields({ value, onChange }) {
+export function ClientFields({ value, onChange, config }) {
+  const fields = config.fields?.filter((item) => item.active);
   function field(name) {
     return { name, value: value[name], onChange: (event) => onChange({ ...value, [name]: event.target.value }) };
   }
-  return <div className="auth-grid">
-    <label>Prénom<input required maxLength={100} {...field("firstName")} /></label>
-    <label>Nom<input required maxLength={100} {...field("lastName")} /></label>
-    <label>Téléphone<input required type="tel" maxLength={32} {...field("phone")} /></label>
-    <label>E-mail<input required type="email" maxLength={254} {...field("email")} /></label>
-    <label>Date de naissance<input required type="date" max={algerianDate()} {...field("dateOfBirth")} /></label>
-  </div>;
+  return <>
+    <div className="auth-grid">
+      <label>Prénom<input required maxLength={100} {...field("firstName")} /></label>
+      <label>Nom<input required maxLength={100} {...field("lastName")} /></label>
+      <label>Téléphone<input required type="tel" maxLength={32} {...field("phone")} /></label>
+      <label>E-mail<input required type="email" maxLength={254} {...field("email")} /></label>
+      <label>Date de naissance<input required type="date" max={algerianDate()} {...field("dateOfBirth")} /></label>
+    </div>
+    {!fields && <FieldLoading error={config.error} retry={config.retry} />}
+    {fields?.length > 0 && <section className="client-custom-panel">
+      <h4>Champs privés du salon</h4>
+      <CustomFields fields={fields} values={value.customFields} onChange={(customFields) => onChange({ ...value, customFields })} />
+    </section>}
+  </>;
 }
 
-function ClientTools({ mode, csrfToken, onClose, onSaved }) {
+function ClientTools({ mode, csrfToken, clientEditor, onClose, onSaved }) {
   const [client, setClient] = useState(emptyClient);
+  const config = useClientFields(mode === "create");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const heading = useRef(null);
+  useClientDraft(clientEditor, Object.values(client).some(Boolean), saving);
   useEffect(() => {
     heading.current?.focus();
     if (mode !== "duplicates") return;
@@ -58,19 +69,17 @@ function ClientTools({ mode, csrfToken, onClose, onSaved }) {
     save({ action: "merge", clientId: primary.id, sourceId: source.id });
   }
   return <section className="client-card client-tools">
-    <button type="button" className="admin-nav-link" disabled={saving} onClick={() => {
-      if (!Object.values(client).some(Boolean) || window.confirm("Quitter sans créer cette fiche ? Les informations saisies seront perdues.")) onClose();
-    }}>← Retour au fichier clients</button>
+    <button type="button" className="admin-nav-link" disabled={saving} onClick={onClose}>← Retour au fichier clients</button>
     <h2 ref={heading} tabIndex={-1}>{mode === "create" ? "Nouveau client" : "Doublons possibles"}</h2>
     {error && <Feedback notice={{ kind: "error", text: error }} />}
     {mode === "create" ? <form className="auth-form" onSubmit={(event) => {
       event.preventDefault();
-      save({ action: "create", newClient: client });
+      if (config.fields && !saving) save({ action: "create", newClient: client });
     }}>
       <p>Avec l’accord du client, créez sa fiche et son compte BOOKILI sans rendez-vous ni inscription marketing. Il pourra définir son mot de passe via « Mot de passe oublié ».</p>
       <fieldset className="form-fieldset" disabled={saving}>
-        <ClientFields value={client} onChange={setClient} />
-        <button className="auth-submit" type="submit">{saving ? "Création…" : "Créer la fiche"}</button>
+        <ClientFields value={client} onChange={setClient} config={config} />
+        <button className="auth-submit" type="submit" disabled={!config.fields}>{saving ? "Création…" : "Créer la fiche"}</button>
       </fieldset>
     </form> : <>
       <p>Un numéro peut être partagé. Vérifiez qu’il s’agit de la même personne avant de choisir la fiche principale. Seul votre salon verra les historiques réunis. Les comptes et les rendez-vous restent distincts.</p>
@@ -101,34 +110,41 @@ function ClientTools({ mode, csrfToken, onClose, onSaved }) {
   </section>;
 }
 
-export default function ProfessionalClients({ csrfToken, onBook }) {
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
+const emptySearch = { search: "", query: "", page: 1 };
+
+export default function ProfessionalClients({ csrfToken, clientEditor, onBook }) {
+  const [mode, setMode] = useState("list");
+  const deleted = mode === "deleted";
+  const directoryFilters = useState(emptySearch);
+  const trashFilters = useState(emptySearch);
+  const [{ search, query, page }, setFilters] = deleted ? trashFilters : directoryFilters;
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState(null);
-  const [mode, setMode] = useState("list");
+  const [removedId, setRemovedId] = useState(null);
+  const [restoring, setRestoring] = useState(false);
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState("");
   const searchInput = useRef(null);
   const profileHeading = useRef(null);
   const opener = useRef(null);
   const restoreFocus = useRef(false);
+  useClientDraft(clientEditor, false, restoring);
 
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams({ page: String(page), q: query });
+    if (deleted) params.set("view", "deleted");
     setResult(null);
     setError("");
     apiRequest(`professional-clients.php?${params}`, { signal: controller.signal })
       .then((data) => { if (!controller.signal.aborted) setResult(data); })
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); });
     return () => controller.abort();
-  }, [page, query, revision]);
+  }, [page, query, revision, deleted]);
 
   useEffect(() => {
-    if (mode !== "list") return;
+    if (mode !== "list" && mode !== "deleted") return;
     if (selectedId !== null) profileHeading.current?.focus();
     else if (restoreFocus.current) {
       restoreFocus.current = false;
@@ -138,81 +154,124 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
   }, [mode, selectedId, revision]);
 
   function closeProfile() {
+    if (!clientEditor.canLeave()) return;
     restoreFocus.current = true;
     setMessage("");
     setSelectedId(null);
   }
 
   function saved(id, text) {
+    setRemovedId(null);
     setMode("list");
     setRevision((value) => value + 1);
     setSelectedId(id);
     setMessage(text);
   }
 
-  function submitSearch(event) {
-    event.preventDefault();
-    setQuery(search.trim());
-    setPage(1);
+  function removed(id, text) {
+    opener.current = null;
+    restoreFocus.current = true;
     setSelectedId(null);
+    setMessage(text);
+    setRemovedId(id);
+    if (page > 1 && result?.clients.length === 1) setFilters({ search, query, page: page - 1 });
+    setRevision((value) => value + 1);
   }
 
-  if (mode !== "list") return <ClientTools mode={mode} csrfToken={csrfToken} onSaved={saved} onClose={() => {
+  async function restore(id) {
+    setRestoring(true);
+    setError("");
+    try {
+      const response = await apiRequest("professional-clients.php", {
+        csrfToken, body: { action: "restore", clientId: id },
+      });
+      if (deleted && page > 1 && result?.clients.length === 1) setFilters({ search, query, page: page - 1 });
+      saved(id, response.message);
+    } catch (cause) { setError(cause.message); }
+    finally { setRestoring(false); }
+  }
+
+  function showList(next = "list") {
+    if (!clientEditor.canLeave()) return;
+    if (deleted !== (next === "deleted")) setResult(null);
+    setMode(next);
+    setMessage("");
+    setRemovedId(null);
+    opener.current = null;
     restoreFocus.current = true;
-    setMode("list");
-  }} />;
+  }
+
+  function filter(next) {
+    if (!clientEditor.canLeave()) return;
+    setSelectedId(null);
+    setMessage("");
+    setRemovedId(null);
+    setFilters(next);
+  }
+
+  if (mode === "fields") return <ClientFieldSettings csrfToken={csrfToken} clientEditor={clientEditor} onClose={() => showList()} />;
+  if (!deleted && mode !== "list") return <ClientTools mode={mode} csrfToken={csrfToken} clientEditor={clientEditor} onSaved={saved} onClose={() => showList()} />;
   return <section className={`client-card client-directory${selectedId !== null ? " client-directory-open" : ""}`}>
     <div className="client-directory-list">
     <header className="client-directory-header">
       <div>
-        <h2>Fichier clients</h2>
-        <p>Coordonnées, rendez-vous et notes privées de votre établissement.</p>
+        <h2>{deleted ? "Fiches supprimées" : "Fichier clients"}</h2>
+        <p>{deleted ? "Restaurez une fiche pour la retrouver dans votre fichier clients et la recherche de l’agenda."
+          : "Coordonnées, rendez-vous et notes privées de votre établissement."}</p>
       </div>
-      {result && <strong>{result.total} client(s)</strong>}
+      {result && <strong>{result.total} fiche(s)</strong>}
     </header>
-    {selectedId === null && <div className="client-tools-actions">
-      <button className="auth-submit" type="button" onClick={() => setMode("create")}>+ Nouveau client</button>
-      <button className="admin-nav-link" type="button" onClick={() => setMode("duplicates")}>Doublons possibles</button>
+    {deleted ? <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => showList()}>← Retour au fichier clients</button>
+    : selectedId === null && <div className="client-tools-actions">
+      <button className="auth-submit" type="button" disabled={restoring} onClick={() => setMode("create")}>+ Nouveau client</button>
+      <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => setMode("duplicates")}>Doublons possibles</button>
+      <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => setMode("fields")}>Champs personnalisés</button>
+      <button className="admin-nav-link" type="button" disabled={restoring} onClick={() => showList("deleted")}>Fiches supprimées</button>
     </div>}
-    <form className="client-directory-search" onSubmit={submitSearch}>
-      <label htmlFor="client-directory-query">Rechercher un client</label>
-      <input ref={searchInput} id="client-directory-query" value={search} maxLength={120} placeholder="Nom, téléphone ou e-mail" onChange={(event) => setSearch(event.target.value)} />
+    {selectedId === null && removedId !== null && <div className="client-undo form-message form-success" role="status">
+      {message}
+      <button type="button" className="admin-nav-link" disabled={restoring} onClick={() => restore(removedId)}>Annuler la suppression</button>
+    </div>}
+    <form className="client-directory-search" onSubmit={(event) => {
+      event.preventDefault();
+      filter({ search, query: search.trim(), page: 1 });
+    }}>
+      <label htmlFor="client-directory-query">{deleted ? "Rechercher une fiche supprimée" : "Rechercher un client"}</label>
+      <input ref={searchInput} id="client-directory-query" value={search} maxLength={120} placeholder="Nom, téléphone ou e-mail" onChange={(event) => setFilters({ search: event.target.value, query, page })} />
       <button className="admin-nav-link" type="submit">Rechercher</button>
-      {query && <button className="admin-nav-link" type="button" onClick={() => {
-        setSearch("");
-        setQuery("");
-        setPage(1);
-        setSelectedId(null);
-      }}>Effacer</button>}
+      {query && <button className="admin-nav-link" type="button" onClick={() => filter(emptySearch)}>Effacer</button>}
     </form>
-    <p className="field-hint">Fiches créées dans ce salon ou liées à un rendez-vous confirmé. Les notes restent privées.</p>
+    {!deleted && <p className="field-hint">Fiches créées dans ce salon ou liées à un rendez-vous confirmé. Les notes restent privées.</p>}
     {error && <Feedback notice={{ kind: "error", text: error }} />}
     {!result && !error && <p role="status">Chargement des clients…</p>}
-    {result?.clients.length === 0 && <p>Aucun client ne correspond à cette recherche.</p>}
+    {result?.clients.length === 0 && <p>{deleted && !query ? "Aucune fiche supprimée." : "Aucun client ne correspond à cette recherche."}</p>}
     <div className="service-list">
       {result?.clients.map((client) => <article className="service-row client-directory-row" key={client.id}>
         <div>
           <strong>{client.first_name} {client.last_name}</strong>
           <span>{client.phone_number} · {client.email}</span>
-          <small>{client.appointment_count ? `${client.appointment_count} rendez-vous · Dernier RDV passé : ${client.latest_visit ? appointmentDate(client.latest_visit) : "Aucun"}` : "Aucun rendez-vous confirmé"}</small>
+          <small>{deleted ? `Supprimée le ${appointmentDate(client.deleted_at)}` : client.appointment_count
+            ? `${client.appointment_count} rendez-vous · Dernier RDV passé : ${client.latest_visit ? appointmentDate(client.latest_visit) : "Aucun"}` : "Aucun rendez-vous confirmé"}</small>
           {Number(client.has_links) > 0 && <small>Fiches fusionnées</small>}
         </div>
-        <div className="client-directory-actions">
+        {deleted ? <button className="admin-nav-link client-restore" type="button" disabled={restoring} onClick={() => restore(client.id)}
+          aria-label={`Restaurer la fiche de ${client.first_name} ${client.last_name}`}>Restaurer</button> : <div className="client-directory-actions">
           <a className="admin-nav-link" href={`tel:${client.phone_number}`}>Appeler</a>
           <button className="admin-nav-link" type="button" aria-expanded={selectedId === client.id} onClick={(event) => {
             if (selectedId === client.id) closeProfile();
-            else {
+            else if (clientEditor.canLeave()) {
               opener.current = event.currentTarget;
+              setRemovedId(null);
               setMessage("");
               setSelectedId(client.id);
             }
           }}>{selectedId === client.id ? "Fermer la fiche" : "Ouvrir la fiche"}</button>
-        </div>
+        </div>}
       </article>)}
     </div>
     {result && <nav className="pagination" aria-label="Pages du fichier clients">
-      {page > 1 && <button className="admin-nav-link" type="button" onClick={() => { setSelectedId(null); setPage(page - 1); }}>Précédent</button>}
-      {result.hasMore && <button className="admin-nav-link" type="button" onClick={() => { setSelectedId(null); setPage(page + 1); }}>Suivant</button>}
+      {page > 1 && <button className="admin-nav-link" type="button" onClick={() => filter({ search, query, page: page - 1 })}>Précédent</button>}
+      {result.hasMore && <button className="admin-nav-link" type="button" onClick={() => filter({ search, query, page: page + 1 })}>Suivant</button>}
     </nav>}
     </div>
     {selectedId !== null && <section className="client-profile-panel">
@@ -221,12 +280,13 @@ export default function ProfessionalClients({ csrfToken, onBook }) {
         <button className="admin-nav-link" type="button" onClick={closeProfile}>Retour à la liste</button>
       </div>
       {message && <Feedback notice={{ kind: "success", text: message }} />}
-      <ClientProfile key={`${selectedId}:${revision}`} clientId={selectedId} csrfToken={csrfToken} onBook={onBook} onSeparated={saved} />
+      <ClientProfile key={`${selectedId}:${revision}`} clientId={selectedId} csrfToken={csrfToken} clientEditor={clientEditor}
+        onBook={onBook} onSeparated={saved} onDeleted={removed} />
     </section>}
   </section>;
 }
 
-export function ClientProfile({ clientId, csrfToken, onBook, onSeparated }) {
+export function ClientProfile({ clientId, csrfToken, clientEditor, onBook, onSeparated, onDeleted }) {
   const [historyPage, setHistoryPage] = useState(1);
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
@@ -239,7 +299,11 @@ export function ClientProfile({ clientId, csrfToken, onBook, onSeparated }) {
     setError("");
     apiRequest(`professional-clients.php?${params}`, { signal: controller.signal })
       .then((result) => { if (!controller.signal.aborted) setDetail(result); })
-      .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); });
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        if (cause.status === 410) setDetail(null);
+        setError(cause.message);
+      });
     return () => controller.abort();
   }, [clientId, historyPage, retry]);
 
@@ -250,8 +314,10 @@ export function ClientProfile({ clientId, csrfToken, onBook, onSeparated }) {
       key={detail.client.id}
       csrfToken={csrfToken}
       detail={detail}
+      clientEditor={clientEditor}
       onBook={onBook}
       onSeparated={onSeparated}
+      onDeleted={onDeleted}
       historyPage={historyPage}
       historyLoading={!loaded && !error}
       historyError={error}
@@ -261,29 +327,62 @@ export function ClientProfile({ clientId, csrfToken, onBook, onSeparated }) {
   </>;
 }
 
-function ClientDetail({ csrfToken, detail, onBook, onSeparated, historyPage, historyLoading, historyError, onHistoryPage, onRetry }) {
-  const { client, appointments, hasMoreHistory, linkedClients = [] } = detail;
+function ClientDetail({ csrfToken, detail, clientEditor, onBook, onSeparated, onDeleted, historyPage, historyLoading, historyError, onHistoryPage, onRetry }) {
+  const { client, appointments, hasMoreHistory, linkedClients = [], fields = [] } = detail;
   const [draft, setDraft] = useState(null);
   const [savedNote, setSavedNote] = useState(null);
+  const [fieldDraft, setFieldDraft] = useState(null);
+  const [savedFields, setSavedFields] = useState(null);
+  const [fieldNotice, setFieldNotice] = useState(null);
   const [active, setActive] = useState("history");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
-  const [mergeError, setMergeError] = useState("");
+  const [actionError, setActionError] = useState("");
   const useSaved = savedNote && (!client.private_note_updated_at || savedNote.updatedAt >= client.private_note_updated_at);
-  const note = draft ?? (useSaved ? savedNote.text : client.private_note);
+  const originalNote = useSaved ? savedNote.text : client.private_note;
+  const note = draft ?? originalNote;
   const updatedAt = useSaved ? savedNote.updatedAt : client.private_note_updated_at;
   const noteBytes = new TextEncoder().encode(note).length;
+  const originalFields = savedFields ?? client.customFields ?? {};
+  const values = fieldDraft ?? originalFields;
+  const fieldsChanged = fields.some(({ id }) => (values[id] ?? "") !== (originalFields[id] ?? ""));
+  const dirty = fieldsChanged || note !== originalNote;
+  useClientDraft(clientEditor, dirty, saving);
 
-  async function separate(source) {
-    if (!window.confirm(`Séparer ${source.email} de la fiche ${client.email} ? Chaque fiche retrouvera son propre historique.`)) return;
+  async function changeMembership(action, source) {
+    const removing = action === "delete";
+    if (!window.confirm(removing
+      ? `Supprimer la fiche de ${client.first_name} ${client.last_name} de ce salon ? Son compte, ses rendez-vous et ses ventes sont conservés. Vous pourrez la restaurer dans « Fiches supprimées ».`
+      : `Séparer ${source.email} de la fiche ${client.email} ? Chaque fiche retrouvera son propre historique.`)) return;
     setSaving(true);
-    setMergeError("");
+    setActionError("");
     try {
       const result = await apiRequest("professional-clients.php", {
-        csrfToken, body: { action: "unmerge", clientId: client.id, sourceId: source.id },
+        csrfToken, body: { action, clientId: client.id, sourceId: source?.id },
       });
-      onSeparated(client.id, result.message);
-    } catch (cause) { setMergeError(cause.message); }
+      if (removing) onDeleted(client.id, result.message);
+      else onSeparated(client.id, result.message);
+    } catch (cause) { setActionError(cause.message); }
+    finally { setSaving(false); }
+  }
+
+  async function saveFields(event) {
+    event.preventDefault();
+    if (saving || !fieldsChanged) return;
+    const customFields = {};
+    for (const { id, required } of fields) {
+      if (required || values[id] !== originalFields[id]) customFields[id] = (values[id] ?? "").trim();
+    }
+    setSaving(true);
+    setFieldNotice(null);
+    try {
+      const result = await apiRequest("professional-clients.php", {
+        csrfToken, body: { action: "save_fields", clientId: client.id, customFields },
+      });
+      setSavedFields({ ...originalFields, ...customFields });
+      setFieldDraft(null);
+      setFieldNotice({ kind: "success", text: result.message });
+    } catch (cause) { setFieldNotice({ kind: "error", text: cause.message }); }
     finally { setSaving(false); }
   }
 
@@ -312,10 +411,7 @@ function ClientDetail({ csrfToken, detail, onBook, onSeparated, historyPage, his
         <h3>{client.first_name} {client.last_name}</h3>
       </div>
       <div className="client-profile-actions">
-        {onBook && <button className="admin-nav-link" type="button" disabled={saving} onClick={() => {
-          if (draft !== null && !window.confirm("Quitter la fiche sans enregistrer les modifications de la note privée ?")) return;
-          onBook(client);
-        }}>Prendre rendez-vous</button>}
+        {onBook && <button className="admin-nav-link" type="button" disabled={saving} onClick={() => onBook(client)}>Prendre rendez-vous</button>}
         <a className="admin-nav-link" href={`tel:${client.phone_number}`}>Appeler</a>
         <a className="admin-nav-link" href={`mailto:${client.email}`}>Envoyer un e-mail</a>
       </div>
@@ -323,19 +419,33 @@ function ClientDetail({ csrfToken, detail, onBook, onSeparated, historyPage, his
     <p className="client-profile-contact">{client.phone_number} · {client.email}</p>
     {linkedClients.length > 0 && <section className="client-linked">
       <h4>Fiches rattachées dans ce salon</h4>
-      {mergeError && <Feedback notice={{ kind: "error", text: mergeError }} />}
+      {actionError && <Feedback notice={{ kind: "error", text: actionError }} />}
       {linkedClients.map((source) => <div key={source.id}>
         <strong>{source.first_name} {source.last_name}</strong> · {source.phone_number} · {source.email}
+        {fields.map((field) => source.customFields?.[field.id] && <p key={field.id}>{field.label} : {fieldValue(field, source.customFields[field.id])}</p>)}
         {source.private_note && <p className="client-appointment-note">Note privée : {source.private_note}</p>}
-        {onSeparated && <button className="admin-nav-link" type="button" disabled={saving || draft !== null} onClick={() => separate(source)}>Séparer cette fiche</button>}
+        {onSeparated && <button className="admin-nav-link" type="button" disabled={saving || dirty} onClick={() => changeMembership("unmerge", source)}>Séparer cette fiche</button>}
       </div>)}
-      {onSeparated && draft !== null && <p>Enregistrez la note avant de séparer les fiches.</p>}
+      {onSeparated && <p className="field-hint">{dirty ? "Enregistrez ou annulez vos modifications avant de séparer les fiches." : "Séparez les fiches avant d’en supprimer une."}</p>}
     </section>}
     <div className="client-profile-grid client-profile-summary">
       <article><span>Prochain rendez-vous</span><strong>{client.next_appointment ? appointmentDate(client.next_appointment) : "Aucun"}</strong></article>
       <article><span>Dernière visite avec vente</span><strong>{client.last_paid_visit ? appointmentDate(client.last_paid_visit) : "Aucune"}</strong></article>
       <article><span>Ventes liées aux rendez-vous</span><strong>{priceLabel(client.total_spent_dzd)}</strong></article>
     </div>
+    {fields.length > 0 && <details className="client-custom-panel">
+      <summary>Champs personnalisés · privés{fieldsChanged && " (non enregistrés)"}</summary>
+      <form className="auth-form" onSubmit={saveFields}>
+        <fieldset className="form-fieldset" disabled={saving}>
+          <CustomFields fields={fields} values={values} onChange={(next) => { setFieldDraft(next); setFieldNotice(null); }} />
+          <div className="client-directory-actions">
+            <button type="submit" className="admin-nav-link" disabled={!fieldsChanged}>Enregistrer les champs</button>
+            {fieldsChanged && <button type="button" className="admin-nav-link" onClick={() => { setFieldDraft(null); setFieldNotice(null); }}>Annuler</button>}
+          </div>
+        </fieldset>
+        <Feedback notice={fieldNotice} />
+      </form>
+    </details>}
     <div className="client-profile-switch" role="group" aria-label="Rubriques de la fiche client">
       {[["history", "Historique"], ["note", "Note privée"], ["info", "Infos"]].map(([value, label]) =>
         <button key={value} type="button" aria-pressed={active === value} onClick={() => setActive(value)}>{label}</button>)}
@@ -371,10 +481,11 @@ function ClientDetail({ csrfToken, detail, onBook, onSeparated, historyPage, his
     <form className="client-private-note" onSubmit={saveNote}>
       <div className="client-note-heading"><label htmlFor={`client-note-${client.id}`}>Note permanente</label><span>Privée</span></div>
       <p className="field-hint">Visible uniquement par les professionnels de votre établissement. La note n’est pas visible par le client ni par les autres salons.</p>
-      <textarea id={`client-note-${client.id}`} rows={4} maxLength={4000} value={note} disabled={saving} onChange={(event) => setDraft(event.target.value)} />
+      <textarea id={`client-note-${client.id}`} rows={4} maxLength={4000} value={note} disabled={saving} onChange={(event) => { setDraft(event.target.value); setNotice(null); }} />
       <div className="client-note-footer">
         <span>{noteBytes} / 4 000 octets{updatedAt && ` · Modifiée le ${appointmentDate(updatedAt)}`}</span>
         <button className="admin-nav-link" type="submit" disabled={saving || noteBytes > 4000}>{saving ? "Enregistrement…" : "Enregistrer la note"}</button>
+        {note !== originalNote && <button type="button" className="admin-nav-link" disabled={saving} onClick={() => { setDraft(null); setNotice(null); }}>Annuler</button>}
       </div>
       <Feedback notice={notice} />
     </form>
@@ -400,5 +511,10 @@ function ClientDetail({ csrfToken, detail, onBook, onSeparated, historyPage, his
         <article><span>Intervalle moyen</span><strong>{client.average_visit_interval_days == null ? "Au moins deux jours de visite nécessaires" : `${client.average_visit_interval_days.toLocaleString("fr-FR")} j`}</strong></article>
       </div>
     </details>
+    {onDeleted && linkedClients.length === 0 && <footer className="client-delete">
+      <button type="button" className="admin-nav-link" disabled={saving || dirty} onClick={() => changeMembership("delete")}>Supprimer la fiche</button>
+      {dirty && <p className="field-hint">Enregistrez ou annulez vos modifications avant la suppression.</p>}
+      {actionError && <Feedback notice={{ kind: "error", text: actionError }} />}
+    </footer>}
   </section>;
 }

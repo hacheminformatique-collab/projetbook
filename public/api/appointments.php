@@ -136,11 +136,11 @@ try {
     $clientId = (int) $account['id'];
     if ($action === 'book' && $professional) {
         if ($newClient !== null) {
-            $clientId = bookili_create_client($pdo, $newClient);
+            $clientId = bookili_create_client($pdo, $salonId, $newClient, false);
         } else {
             $statement = $pdo->prepare(
                 "SELECT a.id FROM accounts a INNER JOIN salon_clients sc ON sc.client_id = a.id
-                 WHERE a.id = :id AND sc.salon_id = :salon AND sc.merged_into IS NULL
+                 WHERE a.id = :id AND sc.salon_id = :salon AND sc.merged_into IS NULL AND sc.deleted_at IS NULL
                  AND a.role = 'client' AND a.status = 'active' FOR UPDATE"
             );
             $statement->execute(['id' => $existingClientId, 'salon' => $salonId]);
@@ -240,9 +240,11 @@ try {
             'staff_id' => $staffId > 0 ? $staffId : null,
         ];
         if ($action === 'book') {
-            $pdo->prepare(
-                'INSERT INTO salon_clients (salon_id, client_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE client_id = client_id'
-            )->execute([$salonId, $clientId]);
+            if (!$professional) {
+                $pdo->prepare(
+                    'INSERT INTO salon_clients (salon_id, client_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE client_id = client_id'
+                )->execute([$salonId, $clientId]);
+            }
             $sql = 'INSERT INTO appointments (salon_id, client_id, service_id, staff_id, service_name, price_dzd, starts_at, ends_at)
                     VALUES (:salon_id, :client_id, :service_id, :staff_id, :service_name, :price, :starts, :ends)';
             $params += ['salon_id' => $salonId, 'client_id' => $clientId];
